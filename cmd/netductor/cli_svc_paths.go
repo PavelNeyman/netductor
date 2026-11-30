@@ -237,7 +237,7 @@ func flagMaterial(args []string) string {
 
 func runSvcPeer(args []string) {
 	if len(args) < 1 {
-		fmt.Fprintln(os.Stderr, "usage: netductor svc-paths peer list|add|ready|promote|rollback|remove")
+		fmt.Fprintln(os.Stderr, "usage: netductor svc-paths peer list|status|add|ready|promote|rollback|remove")
 		os.Exit(2)
 	}
 	switch strings.ToLower(args[0]) {

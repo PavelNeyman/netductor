@@ -41,6 +41,12 @@ func ListHosterNoiseRules() ([]int, []string, error) {
 		if ufwRuleMatchesPortProtocol(rule, "1500", "tcp") {
 			noise = true
 		}
+		// Secondary restricted API/plain ports: stock images sometimes ALLOW them on WAN.
+		for _, port := range []string{"8787", "8788", "8789"} {
+			if ufwRuleMatchesPortProtocol(rule, port, "tcp") {
+				noise = true
+			}
+		}
 		if strings.Contains(raw, "ispmanager") {
 			noise = true
 		}

@@ -13,7 +13,7 @@ func runFirewall(args []string) {
 		fmt.Print(`netductor firewall status [--json]
 netductor firewall apply [primary|secondary]
 netductor firewall heal [--force]
-netductor firewall purge-hoster [--confirm]   # list or delete stock hoster ALLOW 80/1500/ispmanager
+netductor firewall purge-hoster [--confirm]   # list/delete hoster WAN ALLOW 80/1500/8787-8789/ispmanager (not netductor-*)
 `)
 		return
 	}

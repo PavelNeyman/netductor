@@ -1323,6 +1323,23 @@ func applyUFWMode(role string, bootstrapSSH bool) error {
 	if inspectErr != nil {
 		return fmt.Errorf("inspect UFW rules before SSH safeguard: %v (%s)", inspectErr, truncate(string(current), 200))
 	}
+	// UFW may be installed but inactive (hoster image / failed prior enable).
+	// Mutations like "ufw allow from …" then fail with "ERROR: problem running"
+	// and leave plane half-applied. Activate first so subsequent steps stick.
+	if !strings.Contains(string(current), "Status: active") {
+		enOut, enErr := exec.Command("ufw", "--force", "enable").CombinedOutput()
+		if enErr != nil {
+			return fmt.Errorf("UFW was inactive and enable failed before role apply: %v (%s); fix UFW then retry", enErr, truncate(string(enOut), 200))
+		}
+		current, inspectErr = exec.Command("ufw", "status", "numbered").CombinedOutput()
+		if inspectErr != nil {
+			return fmt.Errorf("inspect UFW after enable: %v (%s)", inspectErr, truncate(string(current), 200))
+		}
+		if !strings.Contains(string(current), "Status: active") {
+			return fmt.Errorf("UFW still inactive after enable (%s)", truncate(string(current), 200))
+		}
+		fmt.Fprintln(os.Stderr, "firewall: UFW was inactive — enabled before role apply")
+	}
 	// Known factory/admin 80/tcp ALLOW (and other restricted-port allows)
 	// must stop before source-WSS migration changes the firewall.
 	if role == "secondary" {

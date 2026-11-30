@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 )
 
 func withTestRoot(t *testing.T) string {
@@ -16,6 +17,11 @@ func withTestRoot(t *testing.T) string {
 	preferredIPPath = filepath.Join(dir, "preferred_secondary_ip")
 	preferredIPSecretsPath = filepath.Join(dir, "secrets", "preferred_secondary_ip")
 	_ = os.MkdirAll(filepath.Dir(preferredIPSecretsPath), 0o700)
+	peerValidateForReady = func(id string) (*PeerValidateResult, error) {
+		return &PeerValidateResult{OK: true}, nil
+	}
+	secondaryAgentOnlineCheck = func(ip string, within time.Duration) error { return nil }
+	peerMaterialPresent = func(id string) error { return nil }
 	t.Cleanup(func() {
 		SetKeysRootForTest("")
 		bootstrapPrimaryFn = BootstrapPrimaryWith
@@ -25,8 +31,16 @@ func withTestRoot(t *testing.T) string {
 		preferredIPPath = "/etc/netductor/preferred_secondary_ip"
 		preferredIPSecretsPath = "/etc/netductor/secrets/preferred_secondary_ip"
 		writeFileFn = os.WriteFile
+		peerValidateForReady = PeerValidateLocal
+		secondaryAgentOnlineCheck = requireSecondaryAgentOnlineDefault
+		peerMaterialPresent = peerMaterialPresentDefault
 	})
 	return dir
+}
+
+func ensurePromoteMaterial(t *testing.T, id, ip string, slot PeerSlot) {
+	t.Helper()
+	writePeerMaterial(t, sampleMaterial(id, ip, slot))
 }
 
 func sampleMaterial(id, ip string, slot PeerSlot) *Material {
@@ -693,9 +707,15 @@ func TestMigrateLegacyRejectsNonSlotZeroMaterial(t *testing.T) {
 	withTestRoot(t)
 	m := sampleMaterial("", "8.8.8.10", SlotTable()[1])
 	b, err := json.MarshalIndent(m, "", "  ")
-	if err != nil { t.Fatal(err) }
-	if err := os.MkdirAll(keysRoot, 0o700); err != nil { t.Fatal(err) }
-	if err := os.WriteFile(filepath.Join(keysRoot, "material.json"), b, 0o600); err != nil { t.Fatal(err) }
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(keysRoot, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(keysRoot, "material.json"), b, 0o600); err != nil {
+		t.Fatal(err)
+	}
 
 	peerMu.Lock()
 	err = MigrateLegacyPeerIfNeededUnlocked()
@@ -704,7 +724,9 @@ func TestMigrateLegacyRejectsNonSlotZeroMaterial(t *testing.T) {
 		t.Fatalf("expected non-slot-zero material to be rejected, got %v", err)
 	}
 	idx, loadErr := LoadPeersIndex()
-	if loadErr != nil { t.Fatal(loadErr) }
+	if loadErr != nil {
+		t.Fatal(loadErr)
+	}
 	if len(idx.Peers) != 0 {
 		t.Fatalf("migration registered wrong peer: %+v", idx.Peers)
 	}

@@ -114,7 +114,9 @@ func assertPeerMaterialIdentity(m *Material, peerID, publicIP string, regSlot in
 // PeerAdd allocates a free slot, generates material, applies Primary conf for that peer only.
 func PeerAdd(o PeerAddOpts) (*Material, *ServicePeer, error) {
 	unlock, lockErr := acquirePeerRegistryLock()
-	if lockErr != nil { return nil, nil, lockErr }
+	if lockErr != nil {
+		return nil, nil, lockErr
+	}
 	defer unlock()
 	peerMu.Lock()
 	defer peerMu.Unlock()
@@ -326,7 +328,9 @@ func MigrateLegacyPeerIfNeededUnlocked() error {
 	if err != nil {
 		if os.IsNotExist(err) {
 			footprint, inspectErr := legacySlot0Footprint()
-			if inspectErr != nil { return inspectErr }
+			if inspectErr != nil {
+				return inspectErr
+			}
 			if len(footprint) != 0 {
 				return fmt.Errorf("legacy slot-0 state exists but material.json is missing; refusing to allocate slot 0 and risk replacing a live secondary (evidence: %s). Restore/import the legacy material or explicitly remove the stale slot-0 services/configuration after verifying the old peer is retired", strings.Join(footprint, ", "))
 			}
@@ -487,7 +491,9 @@ func PeerValidateLocal(peerID string) (*PeerValidateResult, error) {
 // PeerMarkReady sets ready only after successful PeerValidateLocal when requireValidate is true.
 func PeerMarkReady(peerID string, requireValidate bool) error {
 	unlock, lockErr := acquirePeerRegistryLock()
-	if lockErr != nil { return lockErr }
+	if lockErr != nil {
+		return lockErr
+	}
 	defer unlock()
 	peerMu.Lock()
 	defer peerMu.Unlock()
@@ -641,9 +647,78 @@ func rollbackPromoteSnap(snap *promoteSnap) error {
 }
 
 // PeerPromote requires state ready (or already active). Writes registry + active + preferred; rolls back full snap on failure.
+
+// requireSecondaryAgentOnline ensures a secondary agent for publicIP heartbeated recently.
+// Promote without a live agent leaves /sub pointing at a dead egress.
+// Reads the secondary registry JSON directly to avoid an import cycle with package secondary.
+// secondaryAgentOnlineCheck is production agent-online gate; tests may replace.
+var secondaryAgentOnlineCheck = requireSecondaryAgentOnlineDefault
+
+// peerMaterialPresent ensures ForSecondary material exists (tests may stub).
+var peerMaterialPresent = peerMaterialPresentDefault
+
+func peerMaterialPresentDefault(peerID string) error {
+	if _, err := os.Stat(peerMaterialPath(peerID)); err != nil {
+		return fmt.Errorf("peer %s material missing (%s): %w — refuse promote", peerID, peerMaterialPath(peerID), err)
+	}
+	return nil
+}
+
+func requireSecondaryAgentOnline(publicIP string, within time.Duration) error {
+	return secondaryAgentOnlineCheck(publicIP, within)
+}
+
+func requireSecondaryAgentOnlineDefault(publicIP string, within time.Duration) error {
+	ip := strings.TrimSpace(publicIP)
+	if ip == "" {
+		return fmt.Errorf("empty public_ip for agent online check")
+	}
+	path := filepath.Join("/var/lib/netductor/secondary", "devices.json")
+	b, err := os.ReadFile(path)
+	if err != nil {
+		if os.IsNotExist(err) {
+			return fmt.Errorf("no secondary agent registry at %s — refuse promote (join/heartbeat first)", path)
+		}
+		return fmt.Errorf("read secondary agent registry: %w", err)
+	}
+	var reg struct {
+		Devices []struct {
+			PublicIP string    `json:"public_ip"`
+			LastSeen time.Time `json:"last_seen"`
+		} `json:"devices"`
+	}
+	if err := json.Unmarshal(b, &reg); err != nil {
+		return fmt.Errorf("parse secondary agent registry: %w", err)
+	}
+	found := false
+	var last time.Time
+	for _, d := range reg.Devices {
+		if strings.TrimSpace(d.PublicIP) != ip {
+			continue
+		}
+		found = true
+		if d.LastSeen.After(last) {
+			last = d.LastSeen
+		}
+	}
+	if !found {
+		return fmt.Errorf("no secondary agent registered for public_ip %s — refuse promote (join/heartbeat first)", ip)
+	}
+	if last.IsZero() || time.Since(last) > within {
+		when := "never"
+		if !last.IsZero() {
+			when = last.UTC().Format(time.RFC3339)
+		}
+		return fmt.Errorf("secondary agent for %s last_seen=%s (want within %s) — refuse promote", ip, when, within)
+	}
+	return nil
+}
+
 func PeerPromote(peerID string) error {
 	unlock, lockErr := acquirePeerRegistryLock()
-	if lockErr != nil { return lockErr }
+	if lockErr != nil {
+		return lockErr
+	}
 	defer unlock()
 	peerMu.Lock()
 	defer peerMu.Unlock()
@@ -664,6 +739,41 @@ func PeerPromote(peerID string) error {
 	}
 	if p.State != "ready" && p.State != "active" {
 		return fmt.Errorf("peer %s state %s — promote only from ready (run peer ready/validate first)", peerID, p.State)
+	}
+	if strings.TrimSpace(p.PublicIP) == "" {
+		return fmt.Errorf("peer %s has empty public_ip — refuse promote", peerID)
+	}
+	if err := peerMaterialPresent(peerID); err != nil {
+		return err
+	}
+	// Re-validate infra before switching preferred /sub order. Traffic proof remains operator-side.
+	beforeState := p.State
+	peerMu.Unlock()
+	vr, vErr := peerValidateForReady(peerID)
+	peerMu.Lock()
+	if vErr != nil {
+		return fmt.Errorf("peer %s pre-promote validate: %w", peerID, vErr)
+	}
+	if vr == nil || !vr.OK {
+		msgs := []string{"unknown"}
+		if vr != nil {
+			msgs = vr.Errors
+		}
+		return fmt.Errorf("peer %s pre-promote validate failed: %s", peerID, strings.Join(msgs, "; "))
+	}
+	idx, err = LoadPeersIndex()
+	if err != nil {
+		return err
+	}
+	p = idx.Find(peerID)
+	if p == nil {
+		return fmt.Errorf("peer %s disappeared during pre-promote validate", peerID)
+	}
+	if p.State != beforeState {
+		return fmt.Errorf("peer %s state changed during validate (%s → %s) — refuse promote", peerID, beforeState, p.State)
+	}
+	if err := requireSecondaryAgentOnline(p.PublicIP, 5*time.Minute); err != nil {
+		return err
 	}
 
 	for i := range idx.Peers {
@@ -707,7 +817,6 @@ func PeerPromote(peerID string) error {
 	return nil
 }
 
-
 // PeerRollback promotes explicit id or first ready peer.
 func PeerRollback(toPeerID string) error {
 	if toPeerID != "" {
@@ -731,7 +840,9 @@ func PeerRollback(toPeerID string) error {
 // PeerRemove disables, stops, removes confs/units for peer, then marks removed (frees slot).
 func PeerRemove(peerID string) error {
 	unlock, lockErr := acquirePeerRegistryLock()
-	if lockErr != nil { return lockErr }
+	if lockErr != nil {
+		return lockErr
+	}
 	defer unlock()
 	peerMu.Lock()
 	defer peerMu.Unlock()
@@ -904,7 +1015,9 @@ var errUFWMissing = fmt.Errorf("ufw not installed")
 func peerIPTablesRuleExists(rules, chain string, expected []string) bool {
 	for _, line := range strings.Split(rules, "\n") {
 		fields := strings.Fields(line)
-		if len(fields) < 3 || fields[0] != "-A" || fields[1] != chain { continue }
+		if len(fields) < 3 || fields[0] != "-A" || fields[1] != chain {
+			continue
+		}
 		actual := make([]string, 0, len(fields)-2)
 		for i := 2; i < len(fields); i++ {
 			if fields[i] == "-m" && i+1 < len(fields) && fields[i+1] == "tcp" {
@@ -913,46 +1026,73 @@ func peerIPTablesRuleExists(rules, chain string, expected []string) bool {
 			}
 			actual = append(actual, fields[i])
 		}
-		if len(actual) != len(expected) { continue }
+		if len(actual) != len(expected) {
+			continue
+		}
 		match := true
-		for i := range actual { if actual[i] != expected[i] { match = false; break } }
-		if match { return true }
+		for i := range actual {
+			if actual[i] != expected[i] {
+				match = false
+				break
+			}
+		}
+		if match {
+			return true
+		}
 	}
 	return false
 }
 
 func removePeerIPTablesRules(publicIP, addrSSP, addrSPS string, wssPort int) error {
 	input, err := exec.Command("iptables", "-S", "INPUT").CombinedOutput()
-	if err != nil { return fmt.Errorf("inspect iptables INPUT for peer cleanup: %v (%s)", err, strings.TrimSpace(string(input))) }
+	if err != nil {
+		return fmt.Errorf("inspect iptables INPUT for peer cleanup: %v (%s)", err, strings.TrimSpace(string(input)))
+	}
 	chain := ""
 	for _, line := range strings.Split(string(input), "\n") {
 		fields := strings.Fields(line)
 		if len(fields) == 4 && fields[0] == "-A" && fields[1] == "INPUT" && fields[2] == "-j" &&
 			(fields[3] == "NETDUCTOR" || fields[3] == "NETDUCTOR_A" || fields[3] == "NETDUCTOR_B") {
-			if chain != "" { return fmt.Errorf("multiple Netductor INPUT chains during peer firewall cleanup") }
+			if chain != "" {
+				return fmt.Errorf("multiple Netductor INPUT chains during peer firewall cleanup")
+			}
 			chain = fields[3]
 		}
 	}
-	if chain == "" { return fmt.Errorf("Netductor iptables INPUT chain missing during peer firewall cleanup") }
-	type rule struct { source, port string }
+	if chain == "" {
+		return fmt.Errorf("Netductor iptables INPUT chain missing during peer firewall cleanup")
+	}
+	type rule struct{ source, port string }
 	var targets []rule
-	if publicIP != "" && wssPort > 0 { targets = append(targets, rule{publicIP, strconv.Itoa(wssPort)}) }
+	if publicIP != "" && wssPort > 0 {
+		targets = append(targets, rule{publicIP, strconv.Itoa(wssPort)})
+	}
 	for _, source := range []string{addrSSP, addrSPS} {
-		if source != "" { targets = append(targets, rule{source, "8789"}) }
+		if source != "" {
+			targets = append(targets, rule{source, "8789"})
+		}
 	}
 	for _, target := range targets {
 		expected := []string{"-p", "tcp", "-s", target.source, "--dport", target.port, "-j", "ACCEPT"}
 		for {
 			out, inspectErr := exec.Command("iptables", "-S", chain).CombinedOutput()
-			if inspectErr != nil { return fmt.Errorf("inspect iptables chain %s: %v (%s)", chain, inspectErr, strings.TrimSpace(string(out))) }
-			if !peerIPTablesRuleExists(string(out), chain, expected) { break }
+			if inspectErr != nil {
+				return fmt.Errorf("inspect iptables chain %s: %v (%s)", chain, inspectErr, strings.TrimSpace(string(out)))
+			}
+			if !peerIPTablesRuleExists(string(out), chain, expected) {
+				break
+			}
 			args := append([]string{"-D", chain}, expected...)
 			out, deleteErr := exec.Command("iptables", args...).CombinedOutput()
-			if deleteErr != nil { return fmt.Errorf("delete peer iptables rule %s from %s: %v (%s)", target.port, target.source, deleteErr, strings.TrimSpace(string(out))) }
+			if deleteErr != nil {
+				return fmt.Errorf("delete peer iptables rule %s from %s: %v (%s)", target.port, target.source, deleteErr, strings.TrimSpace(string(out)))
+			}
 		}
 	}
 	out, err := exec.Command("netfilter-persistent", "save").CombinedOutput()
-	if err != nil { return fmt.Errorf("persist peer iptables cleanup: %v (%s)", err, strings.TrimSpace(string(out))) }
+	if err != nil {
+		return fmt.Errorf("persist peer iptables cleanup: %v (%s)", err, strings.TrimSpace(string(out)))
+	}
 	return nil
 }
 
@@ -960,7 +1100,9 @@ func removePeerIPTablesRules(publicIP, addrSSP, addrSPS string, wssPort int) err
 // comment. UFW rule numbers are re-read after every deletion because they shift.
 func removePeerUFW(publicIP, addrSSP, addrSPS string, wssPort int) error {
 	unlock, lockErr := acquireFirewallMutationLock()
-	if lockErr != nil { return lockErr }
+	if lockErr != nil {
+		return lockErr
+	}
 	defer unlock()
 	out, err := peerUFWExec("status", "numbered")
 	if err != nil && errors.Is(err, errUFWMissing) {
@@ -981,7 +1123,9 @@ func removePeerUFW(publicIP, addrSSP, addrSPS string, wssPort int) error {
 		{publicIP, strconv.Itoa(wssPort), []string{"nd-wss-sp"}},
 	}
 	for _, target := range checks {
-		if target.src == "" || target.port == "0" { continue }
+		if target.src == "" || target.port == "0" {
+			continue
+		}
 		// A successful UFW command must remove a rule. Bound retries as a
 		// defensive guard against a broken wrapper or stale status provider.
 		maxDeletes := strings.Count(string(out), "\n") + 1
@@ -995,8 +1139,12 @@ func removePeerUFW(publicIP, addrSSP, addrSPS string, wssPort int) error {
 				return fmt.Errorf("refuse peer UFW cleanup with incomplete rule listing: %w", err)
 			}
 			number, found, owned, parseErr := peerUFWRuleNumber(string(status), target.src, target.port, target.comments...)
-			if parseErr != nil { return parseErr }
-			if !found { break }
+			if parseErr != nil {
+				return parseErr
+			}
+			if !found {
+				break
+			}
 			if !owned {
 				return fmt.Errorf("refuse to delete unowned UFW rule %s/tcp from %s", target.port, target.src)
 			}
@@ -1018,10 +1166,16 @@ func removePeerUFW(publicIP, addrSSP, addrSPS string, wssPort int) error {
 		return fmt.Errorf("verify peer UFW cleanup: %w", err)
 	}
 	for _, target := range checks {
-		if target.src == "" || target.port == "0" { continue }
+		if target.src == "" || target.port == "0" {
+			continue
+		}
 		_, found, _, parseErr := peerUFWRuleNumber(string(after), target.src, target.port, target.comments...)
-		if parseErr != nil { return parseErr }
-		if found { return fmt.Errorf("ufw still has %s/tcp from %s", target.port, target.src) }
+		if parseErr != nil {
+			return parseErr
+		}
+		if found {
+			return fmt.Errorf("ufw still has %s/tcp from %s", target.port, target.src)
+		}
 	}
 	return nil
 }
@@ -1031,9 +1185,13 @@ func removePeerUFW(publicIP, addrSSP, addrSPS string, wssPort int) error {
 func validatePeerRemovalUFWStatus(status string) error {
 	numbered := 0
 	for _, line := range strings.Split(status, "\n") {
-		if strings.HasPrefix(strings.TrimSpace(line), "[") { numbered++ }
+		if strings.HasPrefix(strings.TrimSpace(line), "[") {
+			numbered++
+		}
 	}
-	if numbered == 0 { return nil }
+	if numbered == 0 {
+		return nil
+	}
 	return firewall.ValidateNumberedUFWStatus(status)
 }
 
@@ -1080,7 +1238,6 @@ func peerUFWRuleNumber(status, source, port string, expectedComments ...string) 
 	}
 	return number, found, owned, nil
 }
-
 
 func markPeerState(idx *PeersIndex, peerID, state string) error {
 	for i := range idx.Peers {

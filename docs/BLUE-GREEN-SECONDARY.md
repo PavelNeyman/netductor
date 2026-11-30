@@ -15,6 +15,14 @@
 - DNS TTL for VPN hostname lowered (60–300s) **before** promote day.
 - Operator understands: **register ≠ peer add ≠ promote ≠ DNS**.
 
+
+## Automation notes (0.9.789+)
+
+- **UFW inactive:** role apply enables UFW before WSS/rule mutation (avoids half-applied plane).
+- **Hoster noise:** on the new VPS run `netductor firewall purge-hoster` then `--confirm` if candidates include WAN ALLOW on 80/1500/8787–8789 (never deletes `netductor-*` comments).
+- **Promote gates:** `peer promote` requires `ready`, non-empty public_ip, material present, validate OK, and secondary agent heartbeat for that IP within 5m.
+- **Status:** `netductor svc-paths peer status` shows active_id, preferred_secondary_ip, and each peer slot/state/ip.
+
 ## Phases
 
 ### 0. Register candidate (optional)
