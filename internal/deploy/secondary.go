@@ -1235,10 +1235,16 @@ fi
 		}
 	}
 
-	fmt.Fprintln(os.Stderr, "==> peer remains prepared and excluded from /sub; test client Reality traffic, then peer validate/ready/promote", peerID)
-
+	fmt.Fprintln(os.Stderr, "==> deploy complete — peer stays prepared (not promoted); live egress unchanged")
+	fmt.Fprintf(os.Stderr, "    next (on primary), in order:\n")
+	fmt.Fprintf(os.Stderr, "      1) netductor svc-paths peer status\n")
+	fmt.Fprintf(os.Stderr, "      2) netductor svc-paths peer validate %s\n", peerID)
+	fmt.Fprintf(os.Stderr, "      3) test client via IP %s (not DNS) with B Reality params\n", o.SecondaryHost)
+	fmt.Fprintf(os.Stderr, "      4) netductor svc-paths peer ready %s\n", peerID)
+	fmt.Fprintf(os.Stderr, "      5) netductor vpn egress-preview   # /sub order + Reality parity\n")
+	fmt.Fprintf(os.Stderr, "      6) netductor svc-paths peer promote %s\n", peerID)
+	fmt.Fprintf(os.Stderr, "      7) refresh client subscription; then DNS A → %s if vpn_hostname is used\n", o.SecondaryHost)
 	fmt.Fprintf(os.Stderr, "    note: public surface may include :443 (Reality), :52222 (SSH), :%d (PS WSS)\n", mat.WSSPS)
-	fmt.Fprintln(os.Stderr, "    if vpn_hostname is set: after client traffic validation and peer promote, update DNS A to", o.SecondaryHost, "before clients reconnect")
 	return nil
 }
 

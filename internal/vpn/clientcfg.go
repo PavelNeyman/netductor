@@ -208,6 +208,109 @@ func loadOnlineSecondarys() []OnlineSecondary {
 	return out
 }
 
+// EgressPreviewRow is a redacted /sub order view for migration cutover.
+type EgressPreviewRow struct {
+	Order     int    `json:"order"`
+	PublicIP  string `json:"public_ip"`
+	Host      string `json:"host"` // may be VPN hostname for active only
+	Region    string `json:"region,omitempty"`
+	UplinkOK  bool   `json:"uplink_ok"`
+	PBKLen    int    `json:"pbk_len"`
+	SIDLen    int    `json:"sid_len"`
+	SNI       string `json:"sni"`
+	Preferred bool   `json:"preferred"`
+}
+
+// EgressParityIssue is a registry peer that will not appear in /sub yet.
+type EgressParityIssue struct {
+	PeerID   string `json:"peer_id,omitempty"`
+	PublicIP string `json:"public_ip"`
+	State    string `json:"state"`
+	Reason   string `json:"reason"`
+}
+
+// MigrationEgressPreview returns ordered /sub candidates (no secret material) and
+// peers that are registered but missing from subscription (heartbeat/Reality/sing-box).
+func MigrationEgressPreview() (rows []EgressPreviewRow, issues []EgressParityIssue, preferred string) {
+	preferred = preferredSecondaryIP()
+	online := loadOnlineSecondarys()
+	seenIP := make(map[string]bool)
+	for i, s := range online {
+		rows = append(rows, EgressPreviewRow{
+			Order:     i + 1,
+			PublicIP:  s.PublicIP,
+			Host:      s.Host,
+			Region:    s.Region,
+			UplinkOK:  s.UplinkOK,
+			PBKLen:    len(s.PBK),
+			SIDLen:    len(s.SID),
+			SNI:       s.SNI,
+			Preferred: preferred != "" && s.PublicIP == preferred,
+		})
+		seenIP[s.PublicIP] = true
+	}
+	// Compare to peers.json + devices.json for parity gaps.
+	path := filepath.Join(paths.EtcDir(), "svc-paths", "peers.json")
+	b, err := os.ReadFile(path)
+	if err != nil {
+		return rows, issues, preferred
+	}
+	var index struct {
+		ActiveID string `json:"active_id"`
+		Peers    []struct {
+			ID       string `json:"id"`
+			PublicIP string `json:"public_ip"`
+			State    string `json:"state"`
+		} `json:"peers"`
+	}
+	if json.Unmarshal(b, &index) != nil {
+		return rows, issues, preferred
+	}
+	devPath := paths.SecondaryDevicesFile()
+	db, _ := os.ReadFile(devPath)
+	var f relayDevFile
+	_ = json.Unmarshal(db, &f)
+	now := time.Now().UTC()
+	for _, peer := range index.Peers {
+		st := strings.ToLower(strings.TrimSpace(peer.State))
+		if st != "active" && st != "ready" && st != "prepared" {
+			continue
+		}
+		ip := strings.TrimSpace(peer.PublicIP)
+		if ip == "" {
+			issues = append(issues, EgressParityIssue{PeerID: peer.ID, State: st, Reason: "empty public_ip"})
+			continue
+		}
+		if seenIP[ip] {
+			continue
+		}
+		reason := "not in /sub candidates"
+		found := false
+		for _, dd := range f.Devices {
+			if strings.TrimSpace(dd.PublicIP) != ip {
+				continue
+			}
+			found = true
+			switch {
+			case strings.TrimSpace(dd.PBK) == "" || strings.TrimSpace(dd.SID) == "":
+				reason = "missing Reality pbk/sid (profile not ready)"
+			case !dd.SingBoxOK:
+				reason = "singbox_ok=false"
+			case dd.LastSeen.IsZero() || now.Sub(dd.LastSeen) > 3*time.Minute:
+				reason = "agent heartbeat stale (>3m)"
+			default:
+				reason = "filtered from /sub (check peer state vs active_id)"
+			}
+			break
+		}
+		if !found {
+			reason = "no agent heartbeat for this IP"
+		}
+		issues = append(issues, EgressParityIssue{PeerID: peer.ID, PublicIP: ip, State: st, Reason: reason})
+	}
+	return rows, issues, preferred
+}
+
 func loadOnlineSecondary() (host, pbk, sid, sniName string) {
 	rels := loadOnlineSecondarys()
 	if len(rels) == 0 {

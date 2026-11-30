@@ -234,6 +234,38 @@ func runVPN(args []string) {
 			return
 		}
 		fmt.Print(body)
+	case "egress-preview", "sub-preview", "migration-preview":
+		rows, issues, pref := vpn.MigrationEgressPreview()
+		jsonOut := false
+		for _, a := range rest {
+			if a == "--json" {
+				jsonOut = true
+			}
+		}
+		if jsonOut {
+			enc := json.NewEncoder(os.Stdout)
+			enc.SetIndent("", "  ")
+			_ = enc.Encode(map[string]any{"preferred_secondary_ip": pref, "sub_order": rows, "parity_issues": issues})
+		} else {
+			fmt.Printf("preferred_secondary_ip=%s sub_candidates=%d issues=%d\n", pref, len(rows), len(issues))
+			for _, r := range rows {
+				mark := ""
+				if r.Preferred {
+					mark = " preferred"
+				}
+				fmt.Printf("  #%d ip=%s host=%s region=%s uplink=%v pbk_len=%d sid_len=%d sni=%s%s\n",
+					r.Order, r.PublicIP, r.Host, r.Region, r.UplinkOK, r.PBKLen, r.SIDLen, r.SNI, mark)
+			}
+			for _, is := range issues {
+				fmt.Printf("  ISSUE peer=%s ip=%s state=%s: %s\n", is.PeerID, is.PublicIP, is.State, is.Reason)
+			}
+			if len(rows) == 0 {
+				fmt.Fprintln(os.Stderr, "no /sub egress candidates (need online agent + Reality + singbox_ok)")
+			}
+		}
+		if len(issues) > 0 {
+			os.Exit(1)
+		}
 	case "link":
 
 		if len(rest) < 1 {

@@ -9,15 +9,14 @@ import (
 	"time"
 
 	"github.com/PavelNeyman/netductor/internal/aptguard"
-	"github.com/PavelNeyman/netductor/internal/controlplane"
 	"github.com/PavelNeyman/netductor/internal/channels"
 	"github.com/PavelNeyman/netductor/internal/ci"
 	"github.com/PavelNeyman/netductor/internal/cli18n"
+	"github.com/PavelNeyman/netductor/internal/controlplane"
 	"github.com/PavelNeyman/netductor/internal/edge"
 	"github.com/PavelNeyman/netductor/internal/firewall"
 	"github.com/PavelNeyman/netductor/internal/git"
 	"github.com/PavelNeyman/netductor/internal/hardening"
-	"github.com/PavelNeyman/netductor/internal/secondary"
 	"github.com/PavelNeyman/netductor/internal/install"
 	"github.com/PavelNeyman/netductor/internal/integrity"
 	"github.com/PavelNeyman/netductor/internal/migrate"
@@ -26,6 +25,7 @@ import (
 	"github.com/PavelNeyman/netductor/internal/paths"
 	"github.com/PavelNeyman/netductor/internal/policy"
 	"github.com/PavelNeyman/netductor/internal/registry"
+	"github.com/PavelNeyman/netductor/internal/secondary"
 	"github.com/PavelNeyman/netductor/internal/servicenet"
 	"github.com/PavelNeyman/netductor/internal/sites"
 	"github.com/PavelNeyman/netductor/internal/svcpaths"
@@ -411,6 +411,18 @@ func doctorRunChecks(h doctorHooks) {
 			} else {
 				doctorPrintln("OK   secondary hostname desire")
 				(*h.ok)++
+			}
+			rows, issues, pref := vpn.MigrationEgressPreview()
+			if len(rows) > 0 {
+				doctorPrintf("OK   egress /sub candidates=%d preferred=%s\n", len(rows), pref)
+				(*h.ok)++
+			} else {
+				doctorPrintln("WARN egress /sub has no online candidates (heartbeat/Reality/sing-box)")
+				(*h.warn)++
+			}
+			for _, is := range issues {
+				doctorPrintf("WARN egress parity peer=%s ip=%s state=%s: %s\n", is.PeerID, is.PublicIP, is.State, is.Reason)
+				(*h.warn)++
 			}
 		} else {
 			h.warnCheck("secondary registry", false)

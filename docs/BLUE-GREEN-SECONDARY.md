@@ -22,6 +22,7 @@
 - **Hoster noise:** on the new VPS run `netductor firewall purge-hoster` then `--confirm` if candidates include WAN ALLOW on 80/1500/8787–8789 (never deletes `netductor-*` comments).
 - **Promote gates:** `peer promote` requires `ready`, non-empty public_ip, material present, validate OK, and secondary agent heartbeat for that IP within 5m.
 - **Status:** `netductor svc-paths peer status` shows active_id, preferred_secondary_ip, and each peer slot/state/ip.
+- **egress-preview:** `netductor vpn egress-preview` shows /sub order (no secrets) and Reality parity gaps for prepared/ready peers. Doctor surfaces the same.
 - **Deploy preflight:** `deploy secondary` / peer list preflight prints **migration baseline** (active id, slot, IP, all peers) and **refuses** rebinding the ACTIVE peer id to a new VPS IP or stealing the active public IP under another id. New VPS always needs a **new peer id**.
 
 ## Phases
