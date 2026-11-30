@@ -140,6 +140,14 @@ func PeerAdd(o PeerAddOpts) (*Material, *ServicePeer, error) {
 	if err := validatePublicIP(o.PrimaryIP); err != nil {
 		return nil, nil, fmt.Errorf("primary peer IP: %w", err)
 	}
+	if active := idx.Find(idx.ActiveID); active != nil && active.State != "removed" {
+		if o.PeerID == active.ID && o.PublicIP != active.PublicIP {
+			return nil, nil, fmt.Errorf("peer %s is ACTIVE at %s; refuse PeerAdd with different IP %s (use a new peer id for the new VPS)", active.ID, active.PublicIP, o.PublicIP)
+		}
+		if o.PublicIP == active.PublicIP && o.PeerID != active.ID {
+			return nil, nil, fmt.Errorf("public IP %s belongs to ACTIVE peer %q; refuse rebind to %q", o.PublicIP, active.ID, o.PeerID)
+		}
+	}
 	// An op journal takes precedence over an apparently existing registry entry.
 	// Recovery must reconcile the interrupted bootstrap before PeerAdd can report
 	// success or proceed with another mutation for this identity.

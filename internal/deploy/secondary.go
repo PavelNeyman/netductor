@@ -291,7 +291,6 @@ func extractJSONObject(s string) (string, error) {
 	return string(raw), nil
 }
 
-
 // materialVerifyRemoteCmd is the remote script for full material compare on B.
 // Expected JSON is supplied only via SSH stdin (never argv, never a file on B).
 func materialVerifyRemoteCmd() string {
@@ -389,6 +388,70 @@ func printVPNHostnameStatus(out string) {
 
 // validateSecondaryPeerPreflight rejects registry conflicts and slot exhaustion
 // before the operator performs irreversible SSH hardening on a new host.
+
+// printMigrationBaseline dumps current active/preferred peers before a new deploy.
+// Operator must know which peer stays live (A) while B is provisioned.
+func printMigrationBaseline(idx *svcpaths.PeersIndex, newPeerID, newIP string) {
+	if idx == nil {
+		return
+	}
+	fmt.Fprintln(os.Stderr, "==> migration baseline (active egress must stay up; deploy never promotes)")
+	active := idx.Find(idx.ActiveID)
+	if active != nil && active.State != "removed" {
+		fmt.Fprintf(os.Stderr, "    active_id=%s state=%s slot=%d ip=%s\n", active.ID, active.State, active.Slot.Index, active.PublicIP)
+	} else if strings.TrimSpace(idx.ActiveID) != "" {
+		fmt.Fprintf(os.Stderr, "    active_id=%s (not in registry or removed)\n", idx.ActiveID)
+	} else {
+		fmt.Fprintln(os.Stderr, "    active_id=(none) — first secondary or registry empty")
+	}
+	for _, p := range idx.Peers {
+		if p.State == "removed" {
+			continue
+		}
+		mark := ""
+		if p.ID == idx.ActiveID {
+			mark = " [active]"
+		}
+		fmt.Fprintf(os.Stderr, "    peer %-28s state=%-10s slot=%d ip=%s%s\n", p.ID, p.State, p.Slot.Index, p.PublicIP, mark)
+	}
+	fmt.Fprintf(os.Stderr, "    deploying peer_id=%s ip=%s (Promote=false enforced)\n", newPeerID, newIP)
+}
+
+// checkMigrationPeerConflict refuses deploys that would clobber the live active egress.
+func checkMigrationPeerConflict(idx *svcpaths.PeersIndex, peerID, publicIP string) error {
+	if idx == nil {
+		return nil
+	}
+	peerID = strings.TrimSpace(peerID)
+	publicIP = strings.TrimSpace(publicIP)
+	active := idx.Find(idx.ActiveID)
+	if active == nil || active.State == "removed" {
+		return nil
+	}
+	// New peer id must not equal active id unless same public IP (resume same host).
+	if peerID == active.ID {
+		if publicIP != "" && publicIP != active.PublicIP {
+			return fmt.Errorf("peer preflight: peer_id %q is the ACTIVE egress (ip=%s); cannot redeploy it as %s — pick a new peer id for the new VPS, promote later, then remove the old peer", peerID, active.PublicIP, publicIP)
+		}
+		// Same id+ip: journal resume / re-provision of current secondary — allowed.
+		return nil
+	}
+	// New VPS must not steal the active public IP under a different peer id.
+	if publicIP != "" && publicIP == active.PublicIP {
+		return fmt.Errorf("peer preflight: public IP %s belongs to ACTIVE peer %q — deploy would collide with live egress; use a different VPS IP", publicIP, active.ID)
+	}
+	// Any non-removed peer already owns this IP under another id.
+	for _, p := range idx.Peers {
+		if p.State == "removed" {
+			continue
+		}
+		if p.PublicIP == publicIP && p.ID != peerID {
+			return fmt.Errorf("peer preflight: IP %s already belongs to peer %q (requested %q)", publicIP, p.ID, peerID)
+		}
+	}
+	return nil
+}
+
 func validateSecondaryPeerPreflight(raw, peerID, publicIP string) error {
 	jsonText, err := extractJSONObject(raw)
 	if err != nil {
@@ -400,6 +463,10 @@ func validateSecondaryPeerPreflight(raw, peerID, publicIP string) error {
 	}
 	if idx.Version != 0 && idx.Version != 1 {
 		return fmt.Errorf("peer preflight: unsupported registry schema %d", idx.Version)
+	}
+	printMigrationBaseline(&idx, peerID, publicIP)
+	if err := checkMigrationPeerConflict(&idx, peerID, publicIP); err != nil {
+		return err
 	}
 	slots := svcpaths.SlotTable()
 	used := make(map[int]bool)

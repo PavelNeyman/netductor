@@ -63,7 +63,9 @@ func TestSecondaryPackNameIsScopedToHost(t *testing.T) {
 func peerRegistryJSON(t *testing.T, peers ...svcpaths.ServicePeer) string {
 	t.Helper()
 	b, err := json.Marshal(svcpaths.PeersIndex{Version: 1, Peers: peers})
-	if err != nil { t.Fatal(err) }
+	if err != nil {
+		t.Fatal(err)
+	}
 	return string(b)
 }
 
@@ -95,20 +97,41 @@ func TestSecondaryPeerPreflight(t *testing.T) {
 	}
 	full := make([]svcpaths.ServicePeer, 0, len(slots))
 	for i, slot := range slots {
-		full = append(full, svcpaths.ServicePeer{ID: "occupied-"+string(rune('a'+i)), PublicIP: "198.51.100."+string(rune('1'+i)), State: "prepared", Slot: slot})
+		full = append(full, svcpaths.ServicePeer{ID: "occupied-" + string(rune('a'+i)), PublicIP: "198.51.100." + string(rune('1'+i)), State: "prepared", Slot: slot})
 	}
 	if err := validateSecondaryPeerPreflight(peerRegistryJSON(t, full...), peerID, host); err == nil {
 		t.Fatal("full registry must fail before provision")
 	}
 	dup := []svcpaths.ServicePeer{
-		{ID:"duplicate", PublicIP:"198.51.100.10", State:"prepared", Slot:slots[0]},
-		{ID:"duplicate", PublicIP:"198.51.100.11", State:"prepared", Slot:slots[1]},
+		{ID: "duplicate", PublicIP: "198.51.100.10", State: "prepared", Slot: slots[0]},
+		{ID: "duplicate", PublicIP: "198.51.100.11", State: "prepared", Slot: slots[1]},
 	}
 	if err := validateSecondaryPeerPreflight(peerRegistryJSON(t, dup...), peerID, host); err == nil {
 		t.Fatal("duplicate active peer IDs must fail closed")
 	}
 }
 
+func TestSecondaryPeerPreflightMigrationBaseline(t *testing.T) {
+	slots := svcpaths.SlotTable()
+	active := svcpaths.ServicePeer{ID: "peer-old", PublicIP: "203.0.113.10", State: "active", Slot: slots[0]}
+	b, err := json.Marshal(svcpaths.PeersIndex{Version: 1, ActiveID: "peer-old", Peers: []svcpaths.ServicePeer{active}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	raw := string(b)
+	if err := validateSecondaryPeerPreflight(raw, "peer-new", "203.0.113.20"); err != nil {
+		t.Fatalf("new peer should be allowed: %v", err)
+	}
+	if err := validateSecondaryPeerPreflight(raw, "peer-new", "203.0.113.10"); err == nil {
+		t.Fatal("must refuse deploying new peer id onto ACTIVE public IP")
+	}
+	if err := validateSecondaryPeerPreflight(raw, "peer-old", "203.0.113.20"); err == nil {
+		t.Fatal("must refuse rebinding ACTIVE peer id to a new VPS IP")
+	}
+	if err := validateSecondaryPeerPreflight(raw, "peer-old", "203.0.113.10"); err != nil {
+		t.Fatalf("resume active same IP should be allowed: %v", err)
+	}
+}
 
 func TestValidateDeployPeerID(t *testing.T) {
 	valid := []string{"peer-195-140-147-20", "A", "a_1-B", "9peer"}
