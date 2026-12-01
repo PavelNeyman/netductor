@@ -236,7 +236,7 @@ func runVPN(args []string) {
 		fmt.Print(body)
 	case "egress-preview", "sub-preview", "migration-preview":
 		rows, issues, pref := vpn.MigrationEgressPreview()
-		jsonOut := false
+		jsonOut := o.JSON
 		for _, a := range rest {
 			if a == "--json" {
 				jsonOut = true
@@ -263,7 +263,16 @@ func runVPN(args []string) {
 				fmt.Fprintln(os.Stderr, "no /sub egress candidates (need online agent + Reality + singbox_ok)")
 			}
 		}
-		if len(issues) > 0 {
+		// Fail closed only when the ACTIVE egress is broken or nothing is advertised.
+		// prepared/ready gaps during dual-secondary migration are expected until promote.
+		fail := len(rows) == 0
+		for _, is := range issues {
+			if strings.EqualFold(is.State, "active") {
+				fail = true
+				break
+			}
+		}
+		if fail {
 			os.Exit(1)
 		}
 	case "link":

@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/PavelNeyman/netductor/internal/firewall"
+	"github.com/PavelNeyman/netductor/internal/paths"
 )
 
 var peerIDRe = regexp.MustCompile(`^[a-zA-Z0-9][a-zA-Z0-9_-]{0,63}$`)
@@ -681,7 +682,7 @@ func requireSecondaryAgentOnlineDefault(publicIP string, within time.Duration) e
 	if ip == "" {
 		return fmt.Errorf("empty public_ip for agent online check")
 	}
-	path := filepath.Join("/var/lib/netductor/secondary", "devices.json")
+	path := paths.SecondaryDevicesFile()
 	b, err := os.ReadFile(path)
 	if err != nil {
 		if os.IsNotExist(err) {
@@ -733,10 +734,6 @@ func PeerPromote(peerID string) error {
 	if err := validatePeerID(peerID); err != nil {
 		return err
 	}
-	snap, err := snapshotPromote()
-	if err != nil {
-		return err
-	}
 	idx, err := LoadPeersIndex()
 	if err != nil {
 		return err
@@ -781,6 +778,11 @@ func PeerPromote(peerID string) error {
 		return fmt.Errorf("peer %s state changed during validate (%s → %s) — refuse promote", peerID, beforeState, p.State)
 	}
 	if err := requireSecondaryAgentOnline(p.PublicIP, 5*time.Minute); err != nil {
+		return err
+	}
+	// Snapshot only after gates pass so rollback targets pre-mutation state.
+	snap, err := snapshotPromote()
+	if err != nil {
 		return err
 	}
 
