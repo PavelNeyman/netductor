@@ -113,13 +113,10 @@ func buildSecondaryOutboundsAndSvcRules(b *SecondaryBundle) (outbounds []any, sv
 	}
 	svcRules = append(svcRules, map[string]any{
 		"ip_cidr":  []string{"10.88.0.0/24"},
-		"outbound": "block",
+		"action": "reject",
 	})
 	outbounds = appendUplinkABOutbounds(outbounds, b)
-	outbounds = append(outbounds,
-		map[string]any{"type": "direct", "tag": "direct"},
-		map[string]any{"type": "block", "tag": "block"},
-	)
+	outbounds = append(outbounds, map[string]any{"type": "direct", "tag": "direct"})
 	return outbounds, svcRules
 }
 
@@ -174,7 +171,7 @@ func assembleSecondaryRouteRules(svcRules []any, ruSuffixes []string, hasGeo boo
 	rules = append(rules,
 		map[string]any{"action": "sniff"},
 		map[string]any{"protocol": "dns", "action": "hijack-dns"},
-		map[string]any{"ip_version": 6, "outbound": "block"},
+		map[string]any{"ip_version": 6, "action": "reject"},
 		map[string]any{"inbound": []string{"exit-in"}, "outbound": "direct"},
 		map[string]any{"ip_is_private": true, "outbound": "direct"},
 		map[string]any{"domain_suffix": ruSuffixes, "outbound": "direct"},

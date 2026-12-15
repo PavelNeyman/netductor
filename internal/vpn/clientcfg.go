@@ -449,9 +449,9 @@ func SingBoxClientJSON(e ClientEndpoints) ([]byte, error) {
 				map[string]any{"domain_suffix": RuDirectSuffixes(), "server": "ya"},
 				map[string]any{"domain_keyword": RuDirectKeywords(), "server": "ya"},
 			},
-			"final":             "quad9",
-			"strategy":          "ipv4_only",
-			"independent_cache": true,
+			"final":    "quad9",
+			"strategy": "ipv4_only",
+			// independent_cache removed: deprecated 1.14, gone in 1.16 — cache is per-transport by default
 		},
 		// 1.11–1.13: no legacy inbound sniff/domain_strategy — use route actions instead.
 		"inbounds": []any{

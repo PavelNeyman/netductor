@@ -27,6 +27,9 @@ func TestSingBoxClientJSON_RUDirect(t *testing.T) {
 		t.Fatal(err)
 	}
 	// 1.13: no legacy inbound "sniff": true / block outbound
+	if strings.Contains(s, `"independent_cache"`) {
+		t.Fatal("deprecated independent_cache still present")
+	}
 	if strings.Contains(s, `"sniff": true`) || strings.Contains(s, `"sniff":true`) {
 		t.Fatal("legacy inbound sniff field still present")
 	}

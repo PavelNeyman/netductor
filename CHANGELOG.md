@@ -1,3 +1,12 @@
+## 0.9.792
+
+### Fixed
+- Client sing-box JSON: drop deprecated `dns.independent_cache` (1.14; removed 1.16).
+- Server generators: replace legacy `type: block` outbound with route `action: reject` (ready for pin >1.12).
+
+### Notes
+- Server binary pin remains **1.12.22** until canary on 1.14+; client profile targets official SFI/SFM 1.14.
+
 ## 0.9.791
 
 ### Fixed

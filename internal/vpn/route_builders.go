@@ -214,7 +214,6 @@ func buildPrimaryInbounds(vusers, svcUsers any, sniVal, priv, sid string) []any 
 func buildOutboundsAndRoute() (outbounds []any, routeRules []any, finalOut string) {
 	outbounds = []any{
 		map[string]any{"type": "direct", "tag": "direct"},
-		map[string]any{"type": "block", "tag": "block"},
 	}
 	// Service ACL before sniff: sniff on the vless-svc→lampac path ate the HTTP response
 	// (client saw empty reply while loopback already had 200).
