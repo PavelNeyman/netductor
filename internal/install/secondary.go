@@ -342,6 +342,10 @@ func InstallSingBoxBinaryOnly() error {
 	if len(binary) == 0 {
 		return fmt.Errorf("downloaded sing-box binary is empty")
 	}
+	// Keep previous binary for operator/agent rollback on failed check.
+	if prev, err := os.ReadFile(destination); err == nil && len(prev) > 0 {
+		_ = os.WriteFile(destination+".prev", prev, 0o755)
+	}
 	if err := writeInstallFileDurable(destination, binary, 0o755); err != nil {
 		return fmt.Errorf("install sing-box binary: %w", err)
 	}

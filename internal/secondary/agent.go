@@ -652,6 +652,8 @@ func runAgentCmd(cmd string) (ok bool, log string) {
 // secondaryInstallSingBox upgrades sing-box to the pin baked into this netductor binary.
 // Flow: keep prev binary → netductor install singbox (SHA-pinned) → sing-box check → restart or restore.
 func secondaryInstallSingBox() (bool, string) {
+	// Binary-only pin path — NEVER "netductor install singbox" (that runs vpn.ApplyConfig
+	// and would rewrite secondary config as primary).
 	var log strings.Builder
 	const bin = "/usr/local/bin/sing-box"
 	const prev = "/usr/local/bin/sing-box.prev"
@@ -666,11 +668,15 @@ func secondaryInstallSingBox() (bool, string) {
 			log.WriteString("prev binary saved\n")
 		}
 	}
-	out, err := exec.Command(nd, "install", "singbox").CombinedOutput()
+	out, err := exec.Command(nd, "install", "singbox-bin").CombinedOutput()
 	log.Write(out)
 	if err != nil {
 		log.WriteString("\ninstall error: " + err.Error())
 		return false, log.String()
+	}
+	// Prefer .prev written by InstallSingBoxBinaryOnly if present
+	if _, err := os.Stat(bin + ".prev"); err == nil {
+		_ = os.Rename(bin+".prev", prev)
 	}
 	checkOut, checkErr := exec.Command(bin, "check", "-c", cfg).CombinedOutput()
 	log.WriteString("\n--- sing-box check ---\n")
@@ -704,6 +710,7 @@ func secondaryInstallSingBox() (bool, string) {
 	ok := strings.TrimSpace(string(active)) == "active"
 	return ok, log.String()
 }
+
 
 func VersionHint() string {
 	if v := strings.TrimSpace(os.Getenv("NETDUCTOR_VERSION")); v != "" {

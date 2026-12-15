@@ -317,21 +317,44 @@ func restartSingBox(id string) string {
 func installSingBoxPin(id string) string {
 	role := nodeRole(id)
 	if role == "secondary" || strings.HasPrefix(id, "secondary-") {
-		return runND("secondary", "cmd", id, "install:singbox")
+		out := runND("secondary", "cmd", id, "install:singbox")
+		var b strings.Builder
+		b.WriteString("queued install:singbox (binary-only pin)\n")
+		b.WriteString(out)
+		b.WriteString("\n\nResult is async: agent runs download+check+restart on next heartbeat.\n")
+		b.WriteString("Check: netductor secondary status  → last_cmd / log\n")
+		b.WriteString("or wait for TG notify if cmd completion alerts are enabled.\n")
+		return b.String()
 	}
-	// primary / local control plane
-	out, err := exec.Command("netductor", "install", "singbox").CombinedOutput()
+	// primary: binary-only, keep prev, check, restart or restore — no ApplyConfig
+	const bin = "/usr/local/bin/sing-box"
+	const prev = "/usr/local/bin/sing-box.prev"
+	const cfg = "/usr/local/etc/sing-box/config.json"
 	var b strings.Builder
+	if st, err := os.Stat(bin); err == nil && st.Mode().IsRegular() {
+		if data, err := os.ReadFile(bin); err == nil && len(data) > 0 {
+			_ = os.WriteFile(prev, data, 0o755)
+			b.WriteString("prev binary saved\n")
+		}
+	}
+	out, err := exec.Command("netductor", "install", "singbox-bin").CombinedOutput()
 	b.Write(out)
 	if err != nil {
 		b.WriteString("\n" + err.Error())
 		return b.String()
 	}
-	check, cerr := exec.Command("sing-box", "check", "-c", "/usr/local/etc/sing-box/config.json").CombinedOutput()
+	if _, err := os.Stat(bin + ".prev"); err == nil {
+		_ = os.Rename(bin+".prev", prev)
+	}
+	check, cerr := exec.Command(bin, "check", "-c", cfg).CombinedOutput()
 	b.WriteString("\n--- check ---\n")
 	b.Write(check)
 	if cerr != nil {
-		b.WriteString("\ncheck failed — not restarting\n")
+		b.WriteString("\ncheck failed — restoring prev if present\n")
+		if pb, err := os.ReadFile(prev); err == nil && len(pb) > 0 {
+			_ = os.WriteFile(bin, pb, 0o755)
+			b.WriteString("restored prev (no restart of bad binary)\n")
+		}
 		return b.String()
 	}
 	rest, rerr := exec.Command("systemctl", "restart", "sing-box").CombinedOutput()
@@ -339,12 +362,19 @@ func installSingBoxPin(id string) string {
 	b.Write(rest)
 	if rerr != nil {
 		b.WriteString("\n" + rerr.Error())
+		if pb, err := os.ReadFile(prev); err == nil && len(pb) > 0 {
+			_ = os.WriteFile(bin, pb, 0o755)
+			_, _ = exec.Command("systemctl", "restart", "sing-box").CombinedOutput()
+			b.WriteString("\nrestored prev after failed restart\n")
+		}
+		return b.String()
 	}
-	ver, _ := exec.Command("sing-box", "version").CombinedOutput()
+	ver, _ := exec.Command(bin, "version").CombinedOutput()
 	b.WriteString("\n--- version ---\n")
 	b.Write(ver)
 	return b.String()
 }
+
 
 func formatInstallSingBoxConfirmHTML(id string) string {
 	nl := string([]byte{10})
@@ -356,7 +386,8 @@ func formatInstallSingBoxConfirmHTML(id string) string {
 	var b strings.Builder
 	b.WriteString("📦 <b>Install sing-box pin</b>" + nl + nl)
 	b.WriteString("node: <code>" + esc(host) + "</code>" + nl)
-	b.WriteString("id: <code>" + esc(id) + "</code>" + nl + nl)
+	b.WriteString("id: <code>" + esc(id) + "</code>" + nl)
+	b.WriteString("pin: <code>sing-box (binary-only)</code>" + nl + nl)
 	if getLang() != "en" {
 		b.WriteString("Скачает <b>закреплённую</b> версию sing-box, сделает <code>check</code>, затем restart." + nl)
 		b.WriteString("При ошибке check на secondary откатит предыдущий бинарь." + nl + nl)

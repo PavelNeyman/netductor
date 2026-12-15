@@ -1,3 +1,16 @@
+## 0.9.795
+
+### Fixed
+- **H1** `install:singbox` on secondary uses `singbox-bin` only (no `vpn.ApplyConfig` / primary config rewrite).
+- **H2** TG secondary response states async queue + how to read last_cmd.
+- **H3/M1** primary TG pin path: prev binary, check, restore on failure; no ApplyConfig.
+- **M2** full `InstallSingBox` skips ApplyConfig when config.json already exists.
+- **M5** comment: pin override is env-only.
+- `InstallSingBoxBinaryOnly` keeps `sing-box.prev` before replace.
+
+### Added
+- install component `singbox-bin` / `singbox_bin` — binary+SHA only.
+
 ## 0.9.794
 
 ### Added

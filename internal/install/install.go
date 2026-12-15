@@ -67,6 +67,9 @@ func Run(opts Options) error {
 			err = InstallHardening()
 		case "singbox", "sing-box":
 			err = InstallSingBox()
+		case "singbox-bin", "singbox_bin", "sing-box-bin":
+			// Binary + SHA pin only — no ApplyConfig / unit / secrets (safe on secondary).
+			err = InstallSingBoxBinaryOnly()
 		case "blocky":
 			err = InstallBlocky()
 		case "vpn-users", "vpn":

@@ -17,8 +17,8 @@ import (
 	"github.com/PavelNeyman/netductor/internal/vpn"
 )
 
-// pinnedSingBoxTag is the default install target (R11a). Override with /etc/netductor/addons/singbox.tag
-// or NETDUCTOR_SINGBOX_TAG. Floating "latest" is no longer used by default.
+// pinnedSingBoxTag is the default install target. Override only with NETDUCTOR_SINGBOX_TAG
+// (addons/singbox.tag is written for status, not read back — avoids freezing on an old pin).
 const pinnedSingBoxTag = "v1.14.9" // must match upstream.SingBoxPinnedVersion
 
 func resolveSingBoxTag() string {
@@ -126,13 +126,18 @@ afterBin:
 		sni = ndconfig.DefaultSNI()
 	}
 	_ = writeSecret("singbox_reality_sni", sni)
-	// minimal empty config; users via vpn.ApplyConfig
-	if err := vpn.EnsureDirs(); err != nil {
-		return err
-	}
-	if err := vpn.ApplyConfig(); err != nil {
-		// first install may fail without users — write empty template
-		_ = writeEmptySingBox(confDir, priv, shortID, sni)
+	cfgPath := filepath.Join(confDir, "config.json")
+	if _, err := os.Stat(cfgPath); err == nil {
+		// Existing deploy: binary pin refresh must NOT rewrite primary/secondary config.
+		fmt.Fprintln(os.Stderr, "sing-box config present — skip ApplyConfig (use: netductor vpn apply)")
+	} else {
+		if err := vpn.EnsureDirs(); err != nil {
+			return err
+		}
+		if err := vpn.ApplyConfig(); err != nil {
+			// first install may fail without users — write empty template
+			_ = writeEmptySingBox(confDir, priv, shortID, sni)
+		}
 	}
 	unit := `[Unit]
 Description=sing-box (Netductor)
