@@ -242,6 +242,20 @@ func handleSubscription(w http.ResponseWriter, r *http.Request) {
 		http.NotFound(w, r)
 		return
 	}
+	// GET /sub/{token}/sing-box.json — full client JSON for official SFI/SFM / pure sing-box
+	if len(parts) >= 2 && (parts[1] == "sing-box.json" || parts[1] == "sing-box" || parts[1] == "singbox.json" || parts[1] == "singbox") {
+		body, err := vpn.SubscriptionSingBoxJSON(user)
+		if err != nil {
+			http.Error(w, "unavailable: "+err.Error(), 503)
+			return
+		}
+		w.Header().Set("Content-Type", "application/json; charset=utf-8")
+		w.Header().Set("Content-Disposition", `attachment; filename="nd-sing-box-`+user+`.json"`)
+		w.Header().Set("Cache-Control", "no-store")
+		w.Header().Set("X-Content-Type-Options", "nosniff")
+		_, _ = w.Write(body)
+		return
+	}
 	// GET /sub/{token}/karing/{profile}[.yaml] — full Clash Meta for Karing import
 	if len(parts) >= 2 && (parts[1] == "karing" || parts[1] == "clash") {
 		profile := "operator-mobile"

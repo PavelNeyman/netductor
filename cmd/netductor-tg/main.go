@@ -675,6 +675,10 @@ func sendPhotoFile(token string, chat int64, path, caption string, kb map[string
 	return nil
 }
 
+func sendPhotoHTML(token string, chat int64, path, caption string, kb map[string]any) (int, error) {
+	return sendPhotoFileID(token, chat, path, caption, kb)
+}
+
 func sendPhotoFileID(token string, chat int64, path, caption string, kb map[string]any) (int, error) {
 	f, err := os.Open(path)
 	if err != nil {

@@ -36,6 +36,7 @@ func handleCBUsers(token string, chat int64, msgID int, data string) bool {
 				// u:karingsc:name — iOS Shortcuts guide + quick deep links
 				sendKaringShortcutsGuide(token, chat, name)
 			case "open":
+				clearAccessShare(token, chat)
 				if tryReplyUserWidget(token, chat, msgID, name) {
 					return true
 				}
@@ -57,13 +58,13 @@ func handleCBUsers(token string, chat int64, msgID int, data string) bool {
 				}
 				showUserAccess(token, chat, msgID, name, "sub")
 			case "access":
-				mode := "vless"
+				mode := "hub"
 				if len(parts) >= 4 && parts[3] != "" {
 					mode = parts[3]
 				}
 				showUserAccess(token, chat, msgID, name, mode)
 			case "link":
-				showUserAccess(token, chat, msgID, name, "vless")
+				showUserAccess(token, chat, msgID, name, "hub")
 			case "vlessqr":
 				showUserAccess(token, chat, msgID, name, "vless")
 			case "subprof":

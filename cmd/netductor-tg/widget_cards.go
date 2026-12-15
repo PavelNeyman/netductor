@@ -167,7 +167,7 @@ func handleUserCardAct(token string, q *widgetQuery, admin int64, act string) bo
 		return true
 	case "link":
 		answerWidgetQuery(token, q.ID, `{"ok":true,"nav":"link"}`)
-		showUserAccess(token, chat, q.MessageID, name, "vless")
+		showUserAccess(token, chat, q.MessageID, name, "hub")
 		return true
 	case "enable":
 		out := runVPN("enable", name)

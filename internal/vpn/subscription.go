@@ -166,6 +166,24 @@ func WriteSubscriptionFiles(name string) error {
 }
 
 // SubProfileOf returns effective profile for UI.
+// SubscriptionSingBoxJSON returns a full client config (TUN + VLESS Reality) for official SFI/SFM / pure sing-box.
+// Prefer remote profile URL over base64 vless list when the client expects JSON.
+func SubscriptionSingBoxJSON(name string) ([]byte, error) {
+	r, err := loadRegistry()
+	if err != nil {
+		return nil, err
+	}
+	u := findUser(r, name)
+	if u == nil {
+		return nil, fmt.Errorf("user not found")
+	}
+	if !u.Enabled {
+		return nil, fmt.Errorf("user disabled")
+	}
+	e := ResolveClientEndpoints(name, u.UUID)
+	return SingBoxClientJSON(e)
+}
+
 func SubProfileOf(name string) string {
 	r, err := loadRegistry()
 	if err != nil {

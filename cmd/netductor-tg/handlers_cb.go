@@ -185,6 +185,7 @@ func handleCallback(token string, cq *callbackQuery, admin int64) {
 	case "m:dr":
 		reply(token, chat, msgID, formatDisasterHTML(), mainKeyboard())
 	case "m:menu", "m:help":
+		clearAccessShare(token, chat)
 		setState(chat, "", "")
 		if data == "m:menu" && widgetsEnabled() {
 			closeDualPair(token, chat)
@@ -214,6 +215,7 @@ func handleCallback(token string, cq *callbackQuery, admin int64) {
 		}
 		reply(token, chat, msgID, operatorHubHTML(), operatorKeyboard())
 	case "m:cat:users":
+		clearAccessShare(token, chat)
 		if tryReplyWidget(token, chat, msgID, "users") {
 			return
 		}
@@ -419,6 +421,7 @@ func handleCallback(token string, cq *callbackQuery, admin int64) {
 		}
 		reply(token, chat, msgID, formatDevicesListHTML(0), usersListKeyboard())
 	case "m:users", "m:vpn_list":
+		clearAccessShare(token, chat)
 		if tryReplyWidget(token, chat, msgID, "users") {
 			return
 		}

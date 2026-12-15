@@ -284,7 +284,7 @@ func formatUserHubHTML(name string) string {
 	b.WriteString("</table>" + nl)
 	// Rows of ≤5 buttons (TG limit ~8; dense rows drop the message).
 	b.WriteString(`<tg-button-row align="left">`)
-	b.WriteString(`<tg-button type="callback_data" style="primary" data="u:access:` + name + `:vless">` + T("btn_link") + `</tg-button>`)
+	b.WriteString(`<tg-button type="callback_data" style="primary" data="u:access:` + name + `:hub">` + T("btn_link") + `</tg-button>`)
 	b.WriteString(`<tg-button type="callback_data" style="primary" data="u:access:` + name + `:sub">` + T("btn_sub") + `</tg-button>`)
 	b.WriteString(`<tg-button type="callback_data" data="u:subprof:` + name + `">📡 sub</tg-button>`)
 	b.WriteString(`</tg-button-row>` + nl)
@@ -328,6 +328,26 @@ func accessPayload(name, mode string) (payload string) {
 			return ""
 		}
 		return strings.TrimRight(base, "/") + "/sub/" + tok
+	case "singbox", "sing-box", "sbjson":
+		tok, err := vpn.EnsureSubToken(name)
+		if err != nil || tok == "" {
+			return ""
+		}
+		base := redirectBase()
+		if base == "" {
+			return ""
+		}
+		return strings.TrimRight(base, "/") + "/sub/" + tok + "/sing-box.json"
+	case "karingyaml":
+		tok, err := vpn.EnsureSubToken(name)
+		if err != nil || tok == "" {
+			return ""
+		}
+		base := redirectBase()
+		if base == "" {
+			return ""
+		}
+		return strings.TrimRight(base, "/") + "/sub/" + tok + "/karing/operator-mobile.yaml"
 	case "core":
 		payload = vlessURIDirect(name, true)
 		if payload == "" {
@@ -544,43 +564,163 @@ func sendAppDeepLink(token string, chat int64, name, mode, client string) {
 
 var accessShowMu sync.Mutex
 
+// accessShareIDs tracks ephemeral QR+link messages per chat so navigation can delete them.
+var accessShareIDs sync.Map // chatID → []int
+
+func trackAccessShare(chat int64, ids ...int) {
+	var out []int
+	if v, ok := accessShareIDs.Load(chat); ok {
+		out, _ = v.([]int)
+	}
+	for _, id := range ids {
+		if id > 0 {
+			out = append(out, id)
+		}
+	}
+	accessShareIDs.Store(chat, out)
+}
+
+func clearAccessShare(token string, chat int64) {
+	v, ok := accessShareIDs.LoadAndDelete(chat)
+	if !ok {
+		return
+	}
+	ids, _ := v.([]int)
+	for _, id := range ids {
+		_ = deleteMessage(token, chat, id)
+	}
+}
+
 func showUserAccess(token string, chat int64, msgID int, name, mode string) {
 	accessShowMu.Lock()
 	defer accessShowMu.Unlock()
 	if mode == "" {
-		mode = "vless"
+		mode = "hub"
 	}
+	// Leaving a concrete share for hub/menu: drop previous QR+link messages.
+	if mode == "hub" {
+		clearAccessShare(token, chat)
+		html := formatAccessHubHTML(name)
+		kb := userAccessHubKeyboard(name)
+		if msgID > 0 {
+			reply(token, chat, msgID, html, kb)
+		} else {
+			sendHTML(token, chat, html, kb)
+		}
+		return
+	}
+
 	uri := accessPayload(name, mode)
 	fmt.Fprintf(os.Stderr, "showUserAccess name=%s mode=%s uriLen=%d base=%q\n", name, mode, len(uri), redirectBase())
-	if uri == "" && mode == "sub" {
-		fmt.Fprintln(os.Stderr, "accessPayload sub empty: redirectBase=", redirectBase(), "name=", name)
+	if uri == "" && (mode == "sub" || mode == "singbox" || mode == "karingyaml") {
+		fmt.Fprintln(os.Stderr, "accessPayload empty: redirectBase=", redirectBase(), "name=", name, "mode=", mode)
 	}
-	html := formatAccessRichHTML(name, mode, uri)
-	kb := userAccessKeyboard(name, mode)
-	dir := filepath.Join("/etc/netductor/clients", name)
-	_ = os.MkdirAll(dir, 0o700)
 
-	reply(token, chat, msgID, html, kb)
+	// Hub stays editable; share is a separate forwardable photo+caption message.
+	hubHTML := formatAccessHubHTML(name)
+	hubKB := userAccessHubKeyboard(name)
+	if msgID > 0 {
+		reply(token, chat, msgID, hubHTML, hubKB)
+	}
 
+	clearAccessShare(token, chat)
 	if uri == "" {
 		return
 	}
-	qrPath := filepath.Join(dir, "qr-vless.png")
-	switch mode {
-	case "core":
-		qrPath = filepath.Join(dir, "qr-core.png")
-	case "sub":
-		qrPath = filepath.Join(dir, "qr-sub.png")
-	}
+
+	dir := filepath.Join("/etc/netductor/clients", name)
+	_ = os.MkdirAll(dir, 0o700)
+	qrPath := filepath.Join(dir, "qr-"+mode+".png")
 	p := ensureQRFile(qrPath, uri)
-	if p == "" {
-		fmt.Fprintln(os.Stderr, "ensureQRFile failed for", name, mode, "uriLen=", len(uri))
-		return
+	title := mode
+	switch mode {
+	case "vless":
+		title = "VLESS"
+	case "core":
+		title = "Primary"
+	case "sub":
+		title = "Subscription"
+	case "singbox", "sing-box", "sbjson":
+		title = "sing-box JSON"
+	case "karingyaml":
+		title = "Karing YAML"
 	}
-	// Photo in Media topic only; do not track as hub.
-	if _, err := sendRichWithPhoto(token, chat, html, p, "qr1", kb); err != nil {
-		fmt.Fprintln(os.Stderr, "sendRichWithPhoto media:", err)
+	cap := "📱 <b>" + esc(title) + "</b> · <code>" + esc(name) + "</code>\n"
+	cap += "<i>Forward this message to share QR + link.</i>\n\n"
+	// Caption must stay under Telegram limits; full payload in monospace when short enough.
+	if len(uri) <= 900 {
+		cap += "<code>" + esc(uri) + "</code>"
+	} else {
+		cap += "<code>" + esc(uri[:400]) + "…</code>\n<i>full URL on Copy button if ≤256 chars</i>"
 	}
+
+	kbRows := [][]map[string]any{}
+	if len(uri) <= 256 {
+		kbRows = append(kbRows, []map[string]any{btnCopy("📋 Copy link", uri)})
+	}
+	if mode == "sub" || mode == "singbox" || mode == "karingyaml" || strings.HasPrefix(uri, "http") {
+		kbRows = append(kbRows, []map[string]any{{"text": "🌐 Open URL", "url": uri}})
+	}
+	kbRows = append(kbRows, []map[string]any{btn("✖️ Close share", "u:access:"+name+":hub", "")})
+	shareKB := map[string]any{"inline_keyboard": kbRows}
+
+	var shareIDs []int
+	if p != "" {
+		// Prefer classic photo (forward-friendly) over rich in-body media.
+		if mid, err := sendPhotoHTML(token, chat, p, cap, shareKB); err == nil && mid > 0 {
+			shareIDs = append(shareIDs, mid)
+		} else if err != nil {
+			fmt.Fprintln(os.Stderr, "sendPhotoHTML:", err)
+			if mid, err2 := sendRichWithPhoto(token, chat, formatAccessRichHTML(name, mode, uri), p, "qr1", shareKB); err2 == nil {
+				shareIDs = append(shareIDs, mid)
+			} else {
+				fmt.Fprintln(os.Stderr, "sendRichWithPhoto:", err2)
+				mid := sendPlainHTML(token, chat, cap)
+				if mid > 0 {
+					shareIDs = append(shareIDs, mid)
+				}
+			}
+		}
+	} else {
+		mid := sendPlainHTML(token, chat, cap)
+		if mid > 0 {
+			shareIDs = append(shareIDs, mid)
+		}
+	}
+	trackAccessShare(chat, shareIDs...)
+}
+
+func formatAccessHubHTML(name string) string {
+	nl := "\n"
+	var b strings.Builder
+	b.WriteString("<h3>🔗 " + T("user_access") + " · " + esc(name) + "</h3>" + nl)
+	b.WriteString("<p><i>" + appTitle(
+		"Pick a link type. QR + URL appear in a separate message you can forward. Switching type replaces that message.",
+		"Выберите тип ссылки. QR и URL — отдельным сообщением (удобно переслать). Смена типа заменяет это сообщение.",
+	) + "</i></p>" + nl)
+	b.WriteString(`<tg-button-row align="left">`)
+	b.WriteString(`<tg-button type="callback_data" data="u:access:` + name + `:vless">VLESS</tg-button>`)
+	b.WriteString(`<tg-button type="callback_data" data="u:access:` + name + `:sub">Sub</tg-button>`)
+	b.WriteString(`<tg-button type="callback_data" data="u:access:` + name + `:core">` + T("mode_primary") + `</tg-button>`)
+	b.WriteString(`</tg-button-row>` + nl)
+	b.WriteString(`<tg-button-row align="left">`)
+	b.WriteString(`<tg-button type="callback_data" data="u:access:` + name + `:singbox">sing-box JSON</tg-button>`)
+	b.WriteString(`<tg-button type="callback_data" data="u:access:` + name + `:karingyaml">Karing YAML</tg-button>`)
+	b.WriteString(`</tg-button-row>` + nl)
+	if showWorkProfileButton(name) {
+		b.WriteString(`<tg-button-row align="left"><tg-button type="callback_data" data="u:workcfg:` + name + `">` + T("btn_sr_config") + `</tg-button></tg-button-row>`)
+	}
+	return b.String()
+}
+
+func userAccessHubKeyboard(name string) map[string]any {
+	rows := [][]map[string]any{
+		{btn("VLESS", "u:access:"+name+":vless", ""), btn("Sub", "u:access:"+name+":sub", "primary"), btn(T("mode_primary"), "u:access:"+name+":core", "")},
+		{btn("sing-box JSON", "u:access:"+name+":singbox", ""), btn("Karing YAML", "u:access:"+name+":karingyaml", "")},
+		{btn(T("user_card"), "u:open:"+name, ""), btn(T("users"), "m:users", "")},
+		{btn(T("main_menu"), "m:menu", "primary")},
+	}
+	return map[string]any{"inline_keyboard": rows}
 }
 
 func showSRProfilePicker(token string, chat int64, msgID int, userName string) {
