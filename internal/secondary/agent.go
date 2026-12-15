@@ -650,7 +650,7 @@ func runAgentCmd(cmd string) (ok bool, log string) {
 
 
 // secondaryInstallSingBox upgrades sing-box to the pin baked into this netductor binary.
-// Flow: keep prev binary → netductor install singbox (SHA-pinned) → sing-box check → restart or restore.
+// Flow: prev → netductor install singbox-bin → check → restart or restore.
 func secondaryInstallSingBox() (bool, string) {
 	// Binary-only pin path — NEVER "netductor install singbox" (that runs vpn.ApplyConfig
 	// and would rewrite secondary config as primary).
