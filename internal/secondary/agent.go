@@ -418,11 +418,13 @@ func agentTick(client *http.Client, coreBase, token string, applied *int, lastDo
 	// desired_release is informational only — never auto-upgrade.
 	// Version changes only via explicit agent command (upgrade / upgrade:vX) from operator.
 	_ = hr.DesiredRelease
-	sbpin.ExpireRunning()
-	// Peek finished journal; clear only after successful report (M1).
+	// TTL only when no local install goroutine (avoid race with late MarkDone).
+	if !installSingBoxBusy.Load() {
+		sbpin.ExpireRunning()
+	}
 	if st, ok := sbpin.PeekFinished(); ok {
 		if err := reportCmdDone(client, coreBase, token, "install:singbox", st.OK, st.Log, ip, pub, sid, sni, sbOK, *applied, cpu, memU, memT, load1); err == nil {
-			sbpin.AckFinished()
+			sbpin.AckFinished(st)
 		}
 	}
 	for _, c := range hr.Commands {
@@ -668,7 +670,13 @@ func runAgentCmd(cmd string) (ok bool, log string) {
 // Flow: prev → netductor install singbox-bin → check → restart or restore.
 func secondaryInstallSingBox() (bool, string) {
 	// Binary-only pin path — NEVER "netductor install singbox" (ApplyConfig would rewrite secondary config).
-	sbpin.ExpireRunning()
+	if !installSingBoxBusy.Load() {
+		sbpin.ExpireRunning()
+	}
+	// Deliver pending result first — never overwrite unacked final (M1).
+	if st, ok := sbpin.PeekFinished(); ok {
+		return false, "previous install result pending delivery (gen=" + itoa64(st.Gen) + ")"
+	}
 	if sbpin.IsRunning() {
 		return false, "install:singbox already in progress"
 	}
@@ -683,6 +691,9 @@ func secondaryInstallSingBox() (bool, string) {
 
 	if err := sbpin.MarkRunning("started"); err != nil {
 		installSingBoxBusy.Store(false)
+		if err == sbpin.ErrPendingDelivery {
+			return false, err.Error()
+		}
 		return false, "journal: " + err.Error()
 	}
 
@@ -779,6 +790,8 @@ func secondaryInstallSingBox() (bool, string) {
 	return true, "started background install:singbox (binary-only); final result via journal on next heartbeat / TG alert"
 }
 
+
+func itoa64(n uint64) string { return strconv.FormatUint(n, 10) }
 
 func extractSingBoxVer(versionOutput string) string {
 	for _, line := range strings.Split(versionOutput, "\n") {

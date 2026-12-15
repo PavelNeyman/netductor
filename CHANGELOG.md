@@ -8,6 +8,11 @@
 - **M5** comment: pin override is env-only.
 - `InstallSingBoxBinaryOnly` keeps `sing-box.prev` before replace.
 
+### Fixed (round 6)
+- MarkRunning refuses if undelivered done/failed exists (M1).
+- AckFinished(expect) only clears matching Gen (M2 TTL vs late MarkDone).
+- ExpireRunning only when local install busy is false (M3).
+
 ### Fixed (round 5)
 - Journal peek/ack: clear only after successful CmdDone/TG notify (M1).
 - 20m TTL on running + 18m CommandContext on install (M2).

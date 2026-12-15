@@ -334,7 +334,13 @@ func installSingBoxPin(id string) string {
 	}
 	// Deliver any finished primary journal left after bot restart / failed notify.
 	deliverPrimarySingBoxJournal()
-	sbpin.ExpireRunning()
+	if !primarySingBoxInstallBusy.Load() {
+		sbpin.ExpireRunning()
+	}
+	if _, ok := sbpin.PeekFinished(); ok {
+		deliverPrimarySingBoxJournal()
+		return "previous install result was pending — check TG alerts; retry after delivery"
+	}
 	if sbpin.IsRunning() {
 		return "install already running on primary — wait for TG alert"
 	}
@@ -343,6 +349,10 @@ func installSingBoxPin(id string) string {
 	}
 	if err := sbpin.MarkRunning("primary started"); err != nil {
 		primarySingBoxInstallBusy.Store(false)
+		if err == sbpin.ErrPendingDelivery {
+			deliverPrimarySingBoxJournal()
+			return err.Error()
+		}
 		return "journal: " + err.Error()
 	}
 	go func() {
@@ -369,7 +379,7 @@ func deliverPrimarySingBoxJournal() {
 		mark = "✅"
 	}
 	if err := notify.Telegram(mark + " <b>Primary sing-box pin</b>\n<pre>" + tgEscapePre(out) + "</pre>"); err == nil {
-		sbpin.AckFinished()
+		sbpin.AckFinished(st)
 	}
 }
 

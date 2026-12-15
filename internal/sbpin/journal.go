@@ -3,6 +3,7 @@ package sbpin
 
 import (
 	"encoding/json"
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
@@ -12,17 +13,24 @@ import (
 
 const StatePath = "/var/lib/netductor/install-singbox-state.json"
 
-// MaxRunning age after which a stuck "running" entry becomes failed.
+// MaxRunning age after which a stuck "running" entry becomes failed (only when no local work).
 const MaxRunning = 20 * time.Minute
+
+var (
+	ErrPendingDelivery = errors.New("previous install result not delivered yet")
+	ErrAlreadyRunning  = errors.New("install already in progress")
+)
 
 type State struct {
 	Status string `json:"status"` // running | done | failed
 	OK     bool   `json:"ok"`
 	Log    string `json:"log"`
 	TS     int64  `json:"ts"`
+	Gen    uint64 `json:"gen"` // monotonic; Ack only if Gen matches
 }
 
 var mu sync.Mutex
+var genCounter uint64
 
 func write(st State) error {
 	st.TS = time.Now().Unix()
@@ -56,29 +64,50 @@ func Clear() {
 	_ = os.Remove(StatePath)
 }
 
-// MarkRunning starts a journal entry. Call before background work.
+func nextGen() uint64 {
+	// Caller must hold mu.
+	if st, ok := read(); ok && st.Gen >= genCounter {
+		genCounter = st.Gen
+	}
+	genCounter++
+	return genCounter
+}
+
+// MarkRunning starts a journal entry. Refuses if an undelivered done/failed exists (M1).
 func MarkRunning(log string) error {
 	mu.Lock()
 	defer mu.Unlock()
-	return write(State{Status: "running", Log: log})
+	st, ok := read()
+	if ok && (st.Status == "done" || st.Status == "failed") {
+		return ErrPendingDelivery
+	}
+	if ok && st.Status == "running" {
+		return ErrAlreadyRunning
+	}
+	g := nextGen()
+	return write(State{Status: "running", Log: log, Gen: g})
 }
 
-// MarkDone stores final outcome (done/failed). Does not clear — consumer peeks then clears after ack.
+// MarkDone stores final outcome. Does not clear — consumer peeks then acks matching Gen.
 func MarkDone(ok bool, log string) error {
 	mu.Lock()
 	defer mu.Unlock()
+	st, _ := read()
 	status := "failed"
 	if ok {
 		status = "done"
 	}
-	return write(State{Status: status, OK: ok, Log: log})
+	g := st.Gen
+	if g == 0 {
+		g = nextGen()
+	}
+	return write(State{Status: status, OK: ok, Log: log, Gen: g})
 }
 
-// PeekFinished returns a finished entry without clearing (M1: clear only after successful delivery).
+// PeekFinished returns a finished entry without clearing.
 func PeekFinished() (State, bool) {
 	mu.Lock()
 	defer mu.Unlock()
-	ExpireRunningLocked()
 	st, ok := read()
 	if !ok || (st.Status != "done" && st.Status != "failed") {
 		return State{}, false
@@ -86,29 +115,36 @@ func PeekFinished() (State, bool) {
 	return st, true
 }
 
-// AckFinished removes a finished journal after successful report/notify.
-func AckFinished() {
+// AckFinished removes a finished journal only if Gen still matches (M2 race-safe).
+func AckFinished(expect State) bool {
 	mu.Lock()
 	defer mu.Unlock()
 	st, ok := read()
 	if !ok {
-		return
+		return true
 	}
-	if st.Status == "done" || st.Status == "failed" {
-		Clear()
+	if st.Status != "done" && st.Status != "failed" {
+		return false
 	}
+	if expect.Gen != 0 && st.Gen != expect.Gen {
+		return false // superseded by newer outcome
+	}
+	if expect.Gen == 0 && (st.TS != expect.TS || st.Status != expect.Status || st.OK != expect.OK) {
+		return false
+	}
+	Clear()
+	return true
 }
 
-// IsRunning reports whether an install is in progress (after TTL expiry check).
+// IsRunning reports whether an install is in progress.
 func IsRunning() bool {
 	mu.Lock()
 	defer mu.Unlock()
-	ExpireRunningLocked()
 	st, ok := read()
 	return ok && st.Status == "running"
 }
 
-// RecoverInterrupted turns still-running into failed (agent/bot process restart).
+// RecoverInterrupted turns still-running into failed (process restart).
 func RecoverInterrupted() {
 	mu.Lock()
 	defer mu.Unlock()
@@ -122,8 +158,10 @@ func RecoverInterrupted() {
 	_ = write(st)
 }
 
-// ExpireRunningLocked converts stale running → failed. Caller must hold mu.
-func ExpireRunningLocked() {
+// ExpireRunning converts stale running → failed. Call only when no local install goroutine is active.
+func ExpireRunning() {
+	mu.Lock()
+	defer mu.Unlock()
 	st, ok := read()
 	if !ok || st.Status != "running" {
 		return
@@ -131,19 +169,11 @@ func ExpireRunningLocked() {
 	if st.TS <= 0 {
 		return
 	}
-	age := time.Since(time.Unix(st.TS, 0))
-	if age < MaxRunning {
+	if time.Since(time.Unix(st.TS, 0)) < MaxRunning {
 		return
 	}
 	st.Status = "failed"
 	st.OK = false
 	st.Log = strings.TrimSpace(st.Log + "\ntimeout: install exceeded "+MaxRunning.String())
 	_ = write(st)
-}
-
-// ExpireRunning is the exported TTL check for ticks.
-func ExpireRunning() {
-	mu.Lock()
-	defer mu.Unlock()
-	ExpireRunningLocked()
 }
