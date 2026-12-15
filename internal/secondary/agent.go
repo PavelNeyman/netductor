@@ -37,26 +37,76 @@ import (
 var secondaryTLSHandshakeSucceeded atomic.Bool
 var installSingBoxBusy atomic.Bool
 
-type installSingBoxOutcome struct {
-	OK  bool
-	Log string
+const installSingBoxStatePath = "/var/lib/netductor/install-singbox-state.json"
+
+type installSingBoxState struct {
+	Status string `json:"status"` // running | done | failed
+	OK     bool   `json:"ok"`
+	Log    string `json:"log"`
+	TS     int64  `json:"ts"`
 }
 
 var installSingBoxOutcomeMu sync.Mutex
-var installSingBoxPending *installSingBoxOutcome
 
-func takeInstallSingBoxOutcome() *installSingBoxOutcome {
+func writeInstallSingBoxState(st installSingBoxState) {
+	st.TS = time.Now().Unix()
+	_ = os.MkdirAll(filepath.Dir(installSingBoxStatePath), 0o755)
+	b, _ := json.Marshal(st)
+	tmp := installSingBoxStatePath + ".tmp"
+	_ = os.WriteFile(tmp, b, 0o600)
+	_ = os.Rename(tmp, installSingBoxStatePath)
+}
+
+func readInstallSingBoxState() (installSingBoxState, bool) {
+	b, err := os.ReadFile(installSingBoxStatePath)
+	if err != nil {
+		return installSingBoxState{}, false
+	}
+	var st installSingBoxState
+	if json.Unmarshal(b, &st) != nil || st.Status == "" {
+		return installSingBoxState{}, false
+	}
+	return st, true
+}
+
+func clearInstallSingBoxState() {
+	_ = os.Remove(installSingBoxStatePath)
+}
+
+// takeInstallSingBoxOutcome returns a finished journal entry once (done/failed).
+func takeInstallSingBoxOutcome() *installSingBoxState {
 	installSingBoxOutcomeMu.Lock()
 	defer installSingBoxOutcomeMu.Unlock()
-	o := installSingBoxPending
-	installSingBoxPending = nil
-	return o
+	st, ok := readInstallSingBoxState()
+	if !ok || (st.Status != "done" && st.Status != "failed") {
+		return nil
+	}
+	clearInstallSingBoxState()
+	return &st
 }
 
 func storeInstallSingBoxOutcome(ok bool, log string) {
 	installSingBoxOutcomeMu.Lock()
 	defer installSingBoxOutcomeMu.Unlock()
-	installSingBoxPending = &installSingBoxOutcome{OK: ok, Log: log}
+	status := "failed"
+	if ok {
+		status = "done"
+	}
+	writeInstallSingBoxState(installSingBoxState{Status: status, OK: ok, Log: log})
+}
+
+// recoverInterruptedSingBoxInstall marks a still-running journal as failed after agent restart.
+func recoverInterruptedSingBoxInstall() {
+	installSingBoxOutcomeMu.Lock()
+	defer installSingBoxOutcomeMu.Unlock()
+	st, ok := readInstallSingBoxState()
+	if !ok || st.Status != "running" {
+		return
+	}
+	st.Status = "failed"
+	st.OK = false
+	st.Log = strings.TrimSpace(st.Log+"\ninterrupted: agent restarted mid-install")
+	writeInstallSingBoxState(st)
 }
 
 func agentHTTPClient() *http.Client {
@@ -268,6 +318,7 @@ func scrapeLocalUserTraffic() []UserTraffic {
 }
 
 func AgentLoop(coreBase, token string, interval time.Duration) {
+	recoverInterruptedSingBoxInstall()
 	vpn.EnsureReverseBridge()
 	go StartRecoveryServer()
 	StartLocalStatusServer()
@@ -435,22 +486,21 @@ func agentTick(client *http.Client, coreBase, token string, applied *int, lastDo
 	// desired_release is informational only — never auto-upgrade.
 	// Version changes only via explicit agent command (upgrade / upgrade:vX) from operator.
 	_ = hr.DesiredRelease
-	// Deliver async install:singbox result from a previous tick (non-blocking install).
+	// Deliver finished async install:singbox (disk journal). Do NOT put result into
+	// lastDone on report failure — that double-notifies via heartbeat + report (M2).
 	if o := takeInstallSingBoxOutcome(); o != nil {
-		*lastDone, *lastOK, *lastLog = "install:singbox", o.OK, o.Log
 		if err := reportCmdDone(client, coreBase, token, "install:singbox", o.OK, o.Log, ip, pub, sid, sni, sbOK, *applied, cpu, memU, memT, load1); err != nil {
-			// re-queue outcome for next tick
-			storeInstallSingBoxOutcome(o.OK, o.Log)
-		} else {
-			*lastDone, *lastOK, *lastLog = "", false, ""
+			storeInstallSingBoxOutcome(o.OK, o.Log) // retry next tick only via journal
 		}
 	}
 	for _, c := range hr.Commands {
 		ok, log := runAgentCmd(c)
+		// install:singbox starts in background — final result comes from journal only (M1/M3).
+		if c == "install:singbox" && strings.Contains(log, "started background") {
+			continue
+		}
 		*lastDone, *lastOK, *lastLog = c, ok, log
-		// report immediately so core can TG-notify without waiting next tick
 		if err := reportCmdDone(client, coreBase, token, c, ok, log, ip, pub, sid, sni, sbOK, *applied, cpu, memU, memT, load1); err != nil {
-			// Keep lastDone — next heartbeat will re-send CmdDone until primary acks.
 			continue
 		}
 		*lastDone, *lastOK, *lastLog = "", false, ""
@@ -689,11 +739,17 @@ func secondaryInstallSingBox() (bool, string) {
 	if !installSingBoxBusy.CompareAndSwap(false, true) {
 		return false, "install:singbox already in progress"
 	}
+	if st, ok := readInstallSingBoxState(); ok && st.Status == "running" {
+		installSingBoxBusy.Store(false)
+		return false, "install:singbox already in progress (journal)"
+	}
 
 	nd := "/usr/local/bin/netductor"
 	if _, err := os.Stat(nd); err != nil {
 		nd = "netductor"
 	}
+
+	writeInstallSingBoxState(installSingBoxState{Status: "running", Log: "started"})
 
 	go func() {
 		defer installSingBoxBusy.Store(false)
@@ -730,7 +786,7 @@ func secondaryInstallSingBox() (bool, string) {
 		if aout, aerr := exec.Command(bin, "version").CombinedOutput(); aerr == nil {
 			afterVer = extractSingBoxVer(string(aout))
 		}
-		installSkipped := strings.Contains(string(out), "already installed") || strings.Contains(string(out), "skip download")
+		installSkipped := strings.Contains(string(out), "already at pin") || strings.Contains(string(out), "skip download")
 		unchanged := beforeVer != "" && beforeVer == afterVer
 
 		checkOut, checkErr := exec.Command(bin, "check", "-c", cfg).CombinedOutput()
@@ -777,8 +833,10 @@ func secondaryInstallSingBox() (bool, string) {
 		storeInstallSingBoxOutcome(strings.TrimSpace(string(active)) == "active", log.String())
 	}()
 
-	return true, "started background install:singbox (binary-only); final result on next heartbeat / TG alert"
+	// Not a final success — agentTick suppresses CmdDone for this marker (M3).
+	return true, "started background install:singbox (binary-only); final result via journal on next heartbeat / TG alert"
 }
+
 
 func extractSingBoxVer(versionOutput string) string {
 	for _, line := range strings.Split(versionOutput, "\n") {

@@ -179,8 +179,12 @@ WantedBy=multi-user.target
 		return err
 	}
 	if _, err := os.Stat(filepath.Join(confDir, "config.json")); err == nil && !binaryUpdated {
-		fmt.Fprintln(os.Stderr, "sing-box unit refreshed — skip enableStart (no binary change)")
-		return nil
+		// Config + binary already OK: do not restart live plane. Still start once if inactive (first boot).
+		if out, err := exec.Command("systemctl", "is-active", "sing-box").Output(); err == nil && strings.TrimSpace(string(out)) == "active" {
+			fmt.Fprintln(os.Stderr, "sing-box unit refreshed — skip restart (active, no binary change)")
+			return nil
+		}
+		fmt.Fprintln(os.Stderr, "sing-box inactive — enableStart without binary change")
 	}
 	return enableStart("sing-box")
 }

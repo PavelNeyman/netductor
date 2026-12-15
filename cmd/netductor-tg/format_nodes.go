@@ -325,7 +325,7 @@ func installSingBoxPin(id string) string {
 		var b strings.Builder
 		b.WriteString("queued install:singbox (binary-only pin)\n")
 		b.WriteString(out)
-		b.WriteString("\n\nAsync: agent runs on next heartbeat; TG alert «Secondary cmd install:singbox» when done.\n")
+		b.WriteString("\n\nAsync: no success until final TG alert «Secondary cmd install:singbox» (journal).\n")
 		b.WriteString("Also: netductor secondary status → last_cmd\n")
 		return b.String()
 	}

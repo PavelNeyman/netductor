@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"html"
 	"io"
 	"net"
 	"net/http"
@@ -347,8 +348,8 @@ func handleSecondaryAgentHeartbeat(w http.ResponseWriter, r *http.Request) {
 		if !in.CmdOK {
 			ok = "❌"
 		}
-		log := redactSecondaryCmdLog(in.CmdDone, in.CmdLog)
-		_ = notify.Telegram(fmt.Sprintf("%s <b>Secondary cmd</b> <code>%s</code> on <code>%s</code>\n<pre>%s</pre>", ok, in.CmdDone, d.ID, log))
+		log := tgEscapeCmdLog(redactSecondaryCmdLog(in.CmdDone, in.CmdLog))
+		_ = notify.Telegram(fmt.Sprintf("%s <b>Secondary cmd</b> <code>%s</code> on <code>%s</code>\n<pre>%s</pre>", ok, html.EscapeString(in.CmdDone), html.EscapeString(d.ID), log))
 	}
 	// Inventory hostname: prefer existing nodes OS-ish hostname while rename pending.
 	// d.Name is the logical/registry label (may already be nd-egress-*), not proof of OS rename.
@@ -632,6 +633,13 @@ func handleSecondaryBackupKey(w http.ResponseWriter, r *http.Request) {
 }
 
 // redactSecondaryCmdLog keeps TG alerts free of full authorized_keys lines.
+func tgEscapeCmdLog(s string) string {
+	s = strings.ReplaceAll(s, "&", "&amp;")
+	s = strings.ReplaceAll(s, "<", "&lt;")
+	s = strings.ReplaceAll(s, ">", "&gt;")
+	return s
+}
+
 func redactSecondaryCmdLog(cmd, log string) string {
 	cmd = strings.TrimSpace(cmd)
 	base := cmd

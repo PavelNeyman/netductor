@@ -8,6 +8,13 @@
 - **M5** comment: pin override is env-only.
 - `InstallSingBoxBinaryOnly` keeps `sing-box.prev` before replace.
 
+### Fixed (round 4)
+- install:singbox journal on disk; interrupt → failed outcome after agent restart (M1).
+- No CmdDone/TG on "started" — only final journal result (M3).
+- No lastDone on async report failure — no double TG notify (M2).
+- Secondary cmd TG log HTML-escaped (L1).
+- InstallSingBox: if inactive, enableStart even without binary change (L2).
+
 ### Fixed (round 3)
 - Skip restart when already at pin (P+S); binary-only reports "already at pin".
 - Full InstallSingBox: skip enableStart when config exists and binary unchanged.
