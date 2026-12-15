@@ -6,11 +6,11 @@ class NetductorOp < Formula
   on_macos do
     on_arm do
       url "https://github.com/PavelNeyman/netductor/releases/download/v0.9.789/netductor-op-darwin-arm64"
-      sha256 "ad32f02e5f71fcb211aa8be84682553e4a2e8977aa47c9e90b774b5cb509276c"
+      sha256 "3d318ea627ac832cde3df92ccead73e223c293620b7049a644b5782b5135e6a3"
     end
     on_intel do
       url "https://github.com/PavelNeyman/netductor/releases/download/v0.9.789/netductor-op-darwin-amd64"
-      sha256 "aac0e2971297e256ef4d044b5b97e0b2af5380e24bee887c18fac3d5f99f60f4"
+      sha256 "5a0d3c62b0011f92924b56c419424fd47c0f5f480625f78b4ff7125074438f7e"
     end
   end
   def install
