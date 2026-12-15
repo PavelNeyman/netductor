@@ -2,6 +2,7 @@ package secondary
 
 import (
 	"bytes"
+	"context"
 	"crypto/sha256"
 	"crypto/tls"
 	"crypto/x509"
@@ -28,6 +29,7 @@ import (
 	"github.com/PavelNeyman/netductor/internal/integrity"
 	"github.com/PavelNeyman/netductor/internal/mtls"
 	"github.com/PavelNeyman/netductor/internal/paths"
+	"github.com/PavelNeyman/netductor/internal/sbpin"
 	"github.com/PavelNeyman/netductor/internal/svcpaths"
 	"github.com/PavelNeyman/netductor/internal/version"
 	"github.com/PavelNeyman/netductor/internal/vpn"
@@ -37,77 +39,7 @@ import (
 var secondaryTLSHandshakeSucceeded atomic.Bool
 var installSingBoxBusy atomic.Bool
 
-const installSingBoxStatePath = "/var/lib/netductor/install-singbox-state.json"
-
-type installSingBoxState struct {
-	Status string `json:"status"` // running | done | failed
-	OK     bool   `json:"ok"`
-	Log    string `json:"log"`
-	TS     int64  `json:"ts"`
-}
-
-var installSingBoxOutcomeMu sync.Mutex
-
-func writeInstallSingBoxState(st installSingBoxState) {
-	st.TS = time.Now().Unix()
-	_ = os.MkdirAll(filepath.Dir(installSingBoxStatePath), 0o755)
-	b, _ := json.Marshal(st)
-	tmp := installSingBoxStatePath + ".tmp"
-	_ = os.WriteFile(tmp, b, 0o600)
-	_ = os.Rename(tmp, installSingBoxStatePath)
-}
-
-func readInstallSingBoxState() (installSingBoxState, bool) {
-	b, err := os.ReadFile(installSingBoxStatePath)
-	if err != nil {
-		return installSingBoxState{}, false
-	}
-	var st installSingBoxState
-	if json.Unmarshal(b, &st) != nil || st.Status == "" {
-		return installSingBoxState{}, false
-	}
-	return st, true
-}
-
-func clearInstallSingBoxState() {
-	_ = os.Remove(installSingBoxStatePath)
-}
-
-// takeInstallSingBoxOutcome returns a finished journal entry once (done/failed).
-func takeInstallSingBoxOutcome() *installSingBoxState {
-	installSingBoxOutcomeMu.Lock()
-	defer installSingBoxOutcomeMu.Unlock()
-	st, ok := readInstallSingBoxState()
-	if !ok || (st.Status != "done" && st.Status != "failed") {
-		return nil
-	}
-	clearInstallSingBoxState()
-	return &st
-}
-
-func storeInstallSingBoxOutcome(ok bool, log string) {
-	installSingBoxOutcomeMu.Lock()
-	defer installSingBoxOutcomeMu.Unlock()
-	status := "failed"
-	if ok {
-		status = "done"
-	}
-	writeInstallSingBoxState(installSingBoxState{Status: status, OK: ok, Log: log})
-}
-
-// recoverInterruptedSingBoxInstall marks a still-running journal as failed after agent restart.
-func recoverInterruptedSingBoxInstall() {
-	installSingBoxOutcomeMu.Lock()
-	defer installSingBoxOutcomeMu.Unlock()
-	st, ok := readInstallSingBoxState()
-	if !ok || st.Status != "running" {
-		return
-	}
-	st.Status = "failed"
-	st.OK = false
-	st.Log = strings.TrimSpace(st.Log+"\ninterrupted: agent restarted mid-install")
-	writeInstallSingBoxState(st)
-}
+func recoverInterruptedSingBoxInstall() { sbpin.RecoverInterrupted() }
 
 func agentHTTPClient() *http.Client {
 	c := &http.Client{Timeout: 20 * time.Second}
@@ -486,11 +418,11 @@ func agentTick(client *http.Client, coreBase, token string, applied *int, lastDo
 	// desired_release is informational only — never auto-upgrade.
 	// Version changes only via explicit agent command (upgrade / upgrade:vX) from operator.
 	_ = hr.DesiredRelease
-	// Deliver finished async install:singbox (disk journal). Do NOT put result into
-	// lastDone on report failure — that double-notifies via heartbeat + report (M2).
-	if o := takeInstallSingBoxOutcome(); o != nil {
-		if err := reportCmdDone(client, coreBase, token, "install:singbox", o.OK, o.Log, ip, pub, sid, sni, sbOK, *applied, cpu, memU, memT, load1); err != nil {
-			storeInstallSingBoxOutcome(o.OK, o.Log) // retry next tick only via journal
+	sbpin.ExpireRunning()
+	// Peek finished journal; clear only after successful report (M1).
+	if st, ok := sbpin.PeekFinished(); ok {
+		if err := reportCmdDone(client, coreBase, token, "install:singbox", st.OK, st.Log, ip, pub, sid, sni, sbOK, *applied, cpu, memU, memT, load1); err == nil {
+			sbpin.AckFinished()
 		}
 	}
 	for _, c := range hr.Commands {
@@ -736,12 +668,12 @@ func runAgentCmd(cmd string) (ok bool, log string) {
 // Flow: prev → netductor install singbox-bin → check → restart or restore.
 func secondaryInstallSingBox() (bool, string) {
 	// Binary-only pin path — NEVER "netductor install singbox" (ApplyConfig would rewrite secondary config).
-	if !installSingBoxBusy.CompareAndSwap(false, true) {
+	sbpin.ExpireRunning()
+	if sbpin.IsRunning() {
 		return false, "install:singbox already in progress"
 	}
-	if st, ok := readInstallSingBoxState(); ok && st.Status == "running" {
-		installSingBoxBusy.Store(false)
-		return false, "install:singbox already in progress (journal)"
+	if !installSingBoxBusy.CompareAndSwap(false, true) {
+		return false, "install:singbox already in progress"
 	}
 
 	nd := "/usr/local/bin/netductor"
@@ -749,7 +681,10 @@ func secondaryInstallSingBox() (bool, string) {
 		nd = "netductor"
 	}
 
-	writeInstallSingBoxState(installSingBoxState{Status: "running", Log: "started"})
+	if err := sbpin.MarkRunning("started"); err != nil {
+		installSingBoxBusy.Store(false)
+		return false, "journal: " + err.Error()
+	}
 
 	go func() {
 		defer installSingBoxBusy.Store(false)
@@ -771,11 +706,19 @@ func secondaryInstallSingBox() (bool, string) {
 			}
 		}
 
-		out, err := exec.Command(nd, "install", "singbox-bin").CombinedOutput()
+		ctx, cancel := context.WithTimeout(context.Background(), 18*time.Minute)
+		defer cancel()
+		out, err := exec.CommandContext(ctx, nd, "install", "singbox-bin").CombinedOutput()
+		if ctx.Err() == context.DeadlineExceeded {
+			log.Write(out)
+			log.WriteString("\ninstall error: timeout (18m)\n")
+			_ = sbpin.MarkDone(false, log.String())
+			return
+		}
 		log.Write(out)
 		if err != nil {
 			log.WriteString("\ninstall error: " + err.Error())
-			storeInstallSingBoxOutcome(false, log.String())
+			_ = sbpin.MarkDone(false, log.String())
 			return
 		}
 		if _, err := os.Stat(bin + ".prev"); err == nil {
@@ -799,7 +742,7 @@ func secondaryInstallSingBox() (bool, string) {
 				_, _ = exec.Command("systemctl", "restart", "sing-box").CombinedOutput()
 				log.WriteString("restored prev + restart\n")
 			}
-			storeInstallSingBoxOutcome(false, log.String())
+			_ = sbpin.MarkDone(false, log.String())
 			return
 		}
 
@@ -808,7 +751,7 @@ func secondaryInstallSingBox() (bool, string) {
 			log.WriteString("after=" + afterVer + "\n")
 			active, _ := exec.Command("systemctl", "is-active", "sing-box").CombinedOutput()
 			log.WriteString("active=" + strings.TrimSpace(string(active)) + "\n")
-			storeInstallSingBoxOutcome(strings.TrimSpace(string(active)) == "active", log.String())
+			_ = sbpin.MarkDone(strings.TrimSpace(string(active)) == "active", log.String())
 			return
 		}
 
@@ -822,7 +765,7 @@ func secondaryInstallSingBox() (bool, string) {
 				_, _ = exec.Command("systemctl", "restart", "sing-box").CombinedOutput()
 				log.WriteString("restored prev after failed restart\n")
 			}
-			storeInstallSingBoxOutcome(false, log.String())
+			_ = sbpin.MarkDone(false, log.String())
 			return
 		}
 		verOut, _ := exec.Command(bin, "version").CombinedOutput()
@@ -830,10 +773,9 @@ func secondaryInstallSingBox() (bool, string) {
 		log.Write(verOut)
 		active, _ := exec.Command("systemctl", "is-active", "sing-box").CombinedOutput()
 		log.WriteString("active=" + strings.TrimSpace(string(active)) + "\n")
-		storeInstallSingBoxOutcome(strings.TrimSpace(string(active)) == "active", log.String())
+		_ = sbpin.MarkDone(strings.TrimSpace(string(active)) == "active", log.String())
 	}()
 
-	// Not a final success — agentTick suppresses CmdDone for this marker (M3).
 	return true, "started background install:singbox (binary-only); final result via journal on next heartbeat / TG alert"
 }
 

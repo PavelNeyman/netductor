@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"github.com/PavelNeyman/netductor/internal/ndconfig"
 	"github.com/PavelNeyman/netductor/internal/notify"
+	"github.com/PavelNeyman/netductor/internal/sbpin"
 	"github.com/PavelNeyman/netductor/internal/policy"
 	ndver "github.com/PavelNeyman/netductor/internal/version"
 	"github.com/PavelNeyman/netductor/internal/vpn"
@@ -970,6 +971,10 @@ func waitForAPIStartup() error {
 }
 
 func main() {
+	sbpin.RecoverInterrupted()
+	sbpin.ExpireRunning()
+	deliverPrimarySingBoxJournal()
+
 	if len(os.Args) > 1 {
 		switch os.Args[1] {
 		case "version", "-v", "--version":

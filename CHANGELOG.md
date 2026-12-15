@@ -8,6 +8,11 @@
 - **M5** comment: pin override is env-only.
 - `InstallSingBoxBinaryOnly` keeps `sing-box.prev` before replace.
 
+### Fixed (round 5)
+- Journal peek/ack: clear only after successful CmdDone/TG notify (M1).
+- 20m TTL on running + 18m CommandContext on install (M2).
+- Primary uses same sbpin journal; recover+deliver on bot start (M3).
+
 ### Fixed (round 4)
 - install:singbox journal on disk; interrupt → failed outcome after agent restart (M1).
 - No CmdDone/TG on "started" — only final journal result (M3).

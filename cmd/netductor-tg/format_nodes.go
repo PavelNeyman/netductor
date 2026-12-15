@@ -1,14 +1,17 @@
 package main
 
 import (
+	"context"
 	"fmt"
 	"os"
 	"os/exec"
 	"strings"
+	"time"
 	"sync/atomic"
 
 	"github.com/PavelNeyman/netductor/internal/edge"
 	"github.com/PavelNeyman/netductor/internal/notify"
+	"github.com/PavelNeyman/netductor/internal/sbpin"
 	ndver "github.com/PavelNeyman/netductor/internal/version"
 )
 
@@ -325,27 +328,51 @@ func installSingBoxPin(id string) string {
 		var b strings.Builder
 		b.WriteString("queued install:singbox (binary-only pin)\n")
 		b.WriteString(out)
-		b.WriteString("\n\nAsync: no success until final TG alert «Secondary cmd install:singbox» (journal).\n")
+		b.WriteString("\n\nAsync: final TG alert only when install finishes (journal + TTL).\n")
 		b.WriteString("Also: netductor secondary status → last_cmd\n")
 		return b.String()
+	}
+	// Deliver any finished primary journal left after bot restart / failed notify.
+	deliverPrimarySingBoxJournal()
+	sbpin.ExpireRunning()
+	if sbpin.IsRunning() {
+		return "install already running on primary — wait for TG alert"
 	}
 	if !primarySingBoxInstallBusy.CompareAndSwap(false, true) {
 		return "install already running on primary — wait for TG alert"
 	}
+	if err := sbpin.MarkRunning("primary started"); err != nil {
+		primarySingBoxInstallBusy.Store(false)
+		return "journal: " + err.Error()
+	}
 	go func() {
 		defer primarySingBoxInstallBusy.Store(false)
 		out := runPrimarySingBoxPinInstall()
-		ok := "❌"
-		if strings.Contains(out, "active=active") && !strings.Contains(out, "check failed") && !strings.Contains(out, "install error") && !strings.Contains(out, "restart error") {
-			ok = "✅"
-		}
-		if len(out) > 3000 {
-			out = out[len(out)-3000:]
-		}
-		_ = notify.Telegram(ok + " <b>Primary sing-box pin</b>\n<pre>" + tgEscapePre(out) + "</pre>")
+		ok := strings.Contains(out, "active=active") && !strings.Contains(out, "check failed") && !strings.Contains(out, "install error") && !strings.Contains(out, "restart error")
+		_ = sbpin.MarkDone(ok, out)
+		deliverPrimarySingBoxJournal()
 	}()
-	return "started on primary (background)\nTG alert when finished (binary-only + check; restart only if pin changed)."
+	return "started on primary (background)\nTG alert when finished (journal survives bot restart; 20m TTL)."
 }
+
+func deliverPrimarySingBoxJournal() {
+	st, ok := sbpin.PeekFinished()
+	if !ok {
+		return
+	}
+	out := st.Log
+	if len(out) > 3000 {
+		out = out[len(out)-3000:]
+	}
+	mark := "❌"
+	if st.OK {
+		mark = "✅"
+	}
+	if err := notify.Telegram(mark + " <b>Primary sing-box pin</b>\n<pre>" + tgEscapePre(out) + "</pre>"); err == nil {
+		sbpin.AckFinished()
+	}
+}
+
 
 func runPrimarySingBoxPinInstall() string {
 	const bin = "/usr/local/bin/sing-box"
@@ -365,7 +392,14 @@ func runPrimarySingBoxPinInstall() string {
 			b.WriteString("prev binary saved\n")
 		}
 	}
-	out, err := exec.Command("netductor", "install", "singbox-bin").CombinedOutput()
+	ctx, cancel := context.WithTimeout(context.Background(), 18*time.Minute)
+	defer cancel()
+	out, err := exec.CommandContext(ctx, "netductor", "install", "singbox-bin").CombinedOutput()
+	if ctx.Err() == context.DeadlineExceeded {
+		b.Write(out)
+		b.WriteString("\ninstall error: timeout (18m)\n")
+		return b.String()
+	}
 	b.Write(out)
 	if err != nil {
 		b.WriteString("\ninstall error: " + err.Error())
