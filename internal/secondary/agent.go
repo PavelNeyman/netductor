@@ -35,6 +35,7 @@ import (
 
 // AgentLoop runs on RU VPS: heartbeat + pull config when version drifts.
 var secondaryTLSHandshakeSucceeded atomic.Bool
+var installSingBoxBusy atomic.Bool
 
 func agentHTTPClient() *http.Client {
 	c := &http.Client{Timeout: 20 * time.Second}
@@ -654,6 +655,10 @@ func runAgentCmd(cmd string) (ok bool, log string) {
 func secondaryInstallSingBox() (bool, string) {
 	// Binary-only pin path — NEVER "netductor install singbox" (that runs vpn.ApplyConfig
 	// and would rewrite secondary config as primary).
+	if !installSingBoxBusy.CompareAndSwap(false, true) {
+		return false, "install:singbox already in progress"
+	}
+	defer installSingBoxBusy.Store(false)
 	var log strings.Builder
 	const bin = "/usr/local/bin/sing-box"
 	const prev = "/usr/local/bin/sing-box.prev"

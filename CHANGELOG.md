@@ -8,6 +8,11 @@
 - **M5** comment: pin override is env-only.
 - `InstallSingBoxBinaryOnly` keeps `sing-box.prev` before replace.
 
+### Fixed (continued)
+- Primary TG pin runs in **background** + TG alert; busy-lock against double-tap.
+- Secondary `install:singbox` busy-lock against concurrent runs.
+- Edge `EnsureSingBox` uses **pinned** version+SHA (not GitHub latest).
+
 ### Added
 - install component `singbox-bin` / `singbox_bin` — binary+SHA only.
 

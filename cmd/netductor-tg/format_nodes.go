@@ -5,10 +5,14 @@ import (
 	"os"
 	"os/exec"
 	"strings"
+	"sync/atomic"
 
 	"github.com/PavelNeyman/netductor/internal/edge"
+	"github.com/PavelNeyman/netductor/internal/notify"
 	ndver "github.com/PavelNeyman/netductor/internal/version"
 )
+
+var primarySingBoxInstallBusy atomic.Bool
 
 func formatRelayListHTML() string {
 	_ = runND("secondary", "status")
@@ -321,12 +325,29 @@ func installSingBoxPin(id string) string {
 		var b strings.Builder
 		b.WriteString("queued install:singbox (binary-only pin)\n")
 		b.WriteString(out)
-		b.WriteString("\n\nResult is async: agent runs download+check+restart on next heartbeat.\n")
-		b.WriteString("Check: netductor secondary status  → last_cmd / log\n")
-		b.WriteString("or wait for TG notify if cmd completion alerts are enabled.\n")
+		b.WriteString("\n\nAsync: agent runs on next heartbeat; TG alert «Secondary cmd install:singbox» when done.\n")
+		b.WriteString("Also: netductor secondary status → last_cmd\n")
 		return b.String()
 	}
-	// primary: binary-only, keep prev, check, restart or restore — no ApplyConfig
+	if !primarySingBoxInstallBusy.CompareAndSwap(false, true) {
+		return "install already running on primary — wait for TG alert"
+	}
+	go func() {
+		defer primarySingBoxInstallBusy.Store(false)
+		out := runPrimarySingBoxPinInstall()
+		ok := "✅"
+		if strings.Contains(out, "check failed") || strings.Contains(out, "install error") || strings.Contains(out, "restart error") {
+			ok = "❌"
+		}
+		if len(out) > 3000 {
+			out = out[len(out)-3000:]
+		}
+		_ = notify.Telegram(ok + " <b>Primary sing-box pin</b>\n<pre>" + out + "</pre>")
+	}()
+	return "started on primary (background)\nTG alert when finished (binary-only + check + restart)."
+}
+
+func runPrimarySingBoxPinInstall() string {
 	const bin = "/usr/local/bin/sing-box"
 	const prev = "/usr/local/bin/sing-box.prev"
 	const cfg = "/usr/local/etc/sing-box/config.json"
@@ -340,7 +361,7 @@ func installSingBoxPin(id string) string {
 	out, err := exec.Command("netductor", "install", "singbox-bin").CombinedOutput()
 	b.Write(out)
 	if err != nil {
-		b.WriteString("\n" + err.Error())
+		b.WriteString("\ninstall error: " + err.Error())
 		return b.String()
 	}
 	if _, err := os.Stat(bin + ".prev"); err == nil {
@@ -361,7 +382,7 @@ func installSingBoxPin(id string) string {
 	b.WriteString("\n--- restart ---\n")
 	b.Write(rest)
 	if rerr != nil {
-		b.WriteString("\n" + rerr.Error())
+		b.WriteString("\nrestart error: " + rerr.Error())
 		if pb, err := os.ReadFile(prev); err == nil && len(pb) > 0 {
 			_ = os.WriteFile(bin, pb, 0o755)
 			_, _ = exec.Command("systemctl", "restart", "sing-box").CombinedOutput()
