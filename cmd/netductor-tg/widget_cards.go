@@ -316,6 +316,10 @@ func handleNodeCardAct(token string, q *widgetQuery, admin int64, act string) bo
 		answerWidgetQuery(token, q.ID, `{"ok":true}`)
 		reply(token, chat, q.MessageID, "♻️ <b>Restart sing-box</b>\n<pre>"+esc(out)+"</pre>", nodeCardKeyboard(id))
 		return true
+	case "installsb", "sb":
+		answerWidgetQuery(token, q.ID, `{"ok":true}`)
+		reply(token, chat, q.MessageID, formatInstallSingBoxConfirmHTML(id), installSingBoxConfirmKeyboard(id))
+		return true
 	case "reboot":
 		answerWidgetQuery(token, q.ID, `{"ok":true,"nav":"reboot"}`)
 		handleRebootCB(token, chat, q.MessageID, "m:n:reboot:"+id)

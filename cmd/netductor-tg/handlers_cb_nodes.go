@@ -36,6 +36,14 @@ func handleCBNodes(token string, chat int64, msgID int, data string) bool {
 			case "s": // restart sing-box
 				out := restartSingBox(id)
 				reply(token, chat, msgID, "♻️ <b>Restart sing-box</b>"+string([]byte{10})+"<pre>"+esc(out)+"</pre>", nodeCardKeyboard(id))
+			case "sb": // confirm install pinned sing-box
+				reply(token, chat, msgID, formatInstallSingBoxConfirmHTML(id), installSingBoxConfirmKeyboard(id))
+			case "sbok": // execute install (target id bound in callback)
+				out := installSingBoxPin(id)
+				if len(out) > 3500 {
+					out = out[len(out)-3500:]
+				}
+				reply(token, chat, msgID, "📦 <b>Install sing-box pin</b>"+string([]byte{10})+"<pre>"+esc(out)+"</pre>", nodeCardKeyboard(id))
 			}
 		}
 		return true

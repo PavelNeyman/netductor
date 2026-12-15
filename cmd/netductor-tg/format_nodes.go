@@ -104,9 +104,9 @@ func formatNodeCardHTML(c nodeCard) string {
 	var b strings.Builder
 	b.WriteString("🖥 <b>" + esc(host) + "</b>" + nl)
 	if getLang() != "en" {
-		b.WriteString("<i>📊 метрики · 📜 journal · ♻️ sing-box · ⬆ upgrade · 🔁 reboot</i>" + nl)
+		b.WriteString("<i>📊 метрики · 📜 journal · ♻️ restart · 📦 pin sing-box · ⬆ upgrade · 🔁 reboot</i>" + nl)
 	} else {
-		b.WriteString("<i>📊 metrics · 📜 journal · ♻️ sing-box · ⬆ upgrade · 🔁 reboot</i>" + nl)
+		b.WriteString("<i>📊 metrics · 📜 journal · ♻️ restart · 📦 pin sing-box · ⬆ upgrade · 🔁 reboot</i>" + nl)
 	}
 	b.WriteString("<table bordered striped compact>" + nl)
 	b.WriteString("<tr><th>" + T("th_field") + "</th><th>" + T("th_value") + "</th></tr>" + nl)
@@ -141,6 +141,7 @@ func formatNodeCardHTML(c nodeCard) string {
 	b.WriteString(`<tg-button type="callback_data" style="link" data="m:nd:m:` + id + `">📊</tg-button>`)
 	b.WriteString(`<tg-button type="callback_data" style="link" data="m:nd:j:` + id + `">📜</tg-button>`)
 	b.WriteString(`<tg-button type="callback_data" style="link" data="m:nd:s:` + id + `">♻️</tg-button>`)
+	b.WriteString(`<tg-button type="callback_data" style="primary" data="m:nd:sb:` + id + `">📦</tg-button>`)
 	b.WriteString(`<tg-button type="callback_data" style="link" data="m:nd:u:` + id + `">⬆</tg-button>`)
 	b.WriteString(`<tg-button type="callback_data" style="danger" data="m:nd:r:` + id + `">🔁</tg-button>`)
 	b.WriteString(`</tg-button-row>`)
@@ -311,4 +312,70 @@ func restartSingBox(id string) string {
 		return string(b) + "\n" + err.Error()
 	}
 	return "ok\n" + string(b)
+}
+
+func installSingBoxPin(id string) string {
+	role := nodeRole(id)
+	if role == "secondary" || strings.HasPrefix(id, "secondary-") {
+		return runND("secondary", "cmd", id, "install:singbox")
+	}
+	// primary / local control plane
+	out, err := exec.Command("netductor", "install", "singbox").CombinedOutput()
+	var b strings.Builder
+	b.Write(out)
+	if err != nil {
+		b.WriteString("\n" + err.Error())
+		return b.String()
+	}
+	check, cerr := exec.Command("sing-box", "check", "-c", "/usr/local/etc/sing-box/config.json").CombinedOutput()
+	b.WriteString("\n--- check ---\n")
+	b.Write(check)
+	if cerr != nil {
+		b.WriteString("\ncheck failed — not restarting\n")
+		return b.String()
+	}
+	rest, rerr := exec.Command("systemctl", "restart", "sing-box").CombinedOutput()
+	b.WriteString("\n--- restart ---\n")
+	b.Write(rest)
+	if rerr != nil {
+		b.WriteString("\n" + rerr.Error())
+	}
+	ver, _ := exec.Command("sing-box", "version").CombinedOutput()
+	b.WriteString("\n--- version ---\n")
+	b.Write(ver)
+	return b.String()
+}
+
+func formatInstallSingBoxConfirmHTML(id string) string {
+	nl := string([]byte{10})
+	c := loadNodeCard(id)
+	host := c.Host
+	if host == "" {
+		host = id
+	}
+	var b strings.Builder
+	b.WriteString("📦 <b>Install sing-box pin</b>" + nl + nl)
+	b.WriteString("node: <code>" + esc(host) + "</code>" + nl)
+	b.WriteString("id: <code>" + esc(id) + "</code>" + nl + nl)
+	if getLang() != "en" {
+		b.WriteString("Скачает <b>закреплённую</b> версию sing-box, сделает <code>check</code>, затем restart." + nl)
+		b.WriteString("При ошибке check на secondary откатит предыдущий бинарь." + nl + nl)
+		b.WriteString("Продолжить?")
+	} else {
+		b.WriteString("Downloads the <b>pinned</b> sing-box build, runs <code>check</code>, then restart." + nl)
+		b.WriteString("On secondary, failed check restores the previous binary." + nl + nl)
+		b.WriteString("Continue?")
+	}
+	return b.String()
+}
+
+func installSingBoxConfirmKeyboard(id string) map[string]any {
+	yes := "Yes"
+	no := "Cancel"
+	if getLang() != "en" {
+		yes, no = "Да", "Отмена"
+	}
+	return map[string]any{"inline_keyboard": [][]map[string]any{
+		{btn("✅ "+yes, "m:nd:sbok:"+id, "primary"), btn("❌ "+no, "m:nd:o:"+id, "")},
+	}}
 }

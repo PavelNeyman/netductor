@@ -1,3 +1,9 @@
+## 0.9.794
+
+### Added
+- Secondary cmd `install:singbox`: pin install via `netductor install singbox`, `sing-box check`, restart; on check/restart failure restore `/usr/local/bin/sing-box.prev`.
+- TG node card: 📦 pin sing-box with confirm (target id bound in callback); works for primary (local) and secondary (queued cmd).
+
 ## 0.9.793
 
 ### Changed

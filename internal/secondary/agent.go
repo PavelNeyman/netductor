@@ -594,6 +594,8 @@ func runAgentCmd(cmd string) (ok bool, log string) {
 	case "journal":
 		out, err := exec.Command("journalctl", "-u", "sing-box", "-u", "netductor-secondary-agent", "-n", "60", "--no-pager", "-o", "short-iso").CombinedOutput()
 		return err == nil || len(out) > 0, string(out)
+	case "install:singbox":
+		return secondaryInstallSingBox()
 	case "ssh_keys":
 		body := integrity.AuthorizedKeysBody()
 		if body == "" {
@@ -644,6 +646,63 @@ func runAgentCmd(cmd string) (ok bool, log string) {
 		}
 		return false, "unknown cmd: " + cmd
 	}
+}
+
+
+// secondaryInstallSingBox upgrades sing-box to the pin baked into this netductor binary.
+// Flow: keep prev binary → netductor install singbox (SHA-pinned) → sing-box check → restart or restore.
+func secondaryInstallSingBox() (bool, string) {
+	var log strings.Builder
+	const bin = "/usr/local/bin/sing-box"
+	const prev = "/usr/local/bin/sing-box.prev"
+	const cfg = "/usr/local/etc/sing-box/config.json"
+	nd := "/usr/local/bin/netductor"
+	if _, err := os.Stat(nd); err != nil {
+		nd = "netductor"
+	}
+	if st, err := os.Stat(bin); err == nil && st.Mode().IsRegular() {
+		if b, err := os.ReadFile(bin); err == nil && len(b) > 0 {
+			_ = os.WriteFile(prev, b, 0o755)
+			log.WriteString("prev binary saved\n")
+		}
+	}
+	out, err := exec.Command(nd, "install", "singbox").CombinedOutput()
+	log.Write(out)
+	if err != nil {
+		log.WriteString("\ninstall error: " + err.Error())
+		return false, log.String()
+	}
+	checkOut, checkErr := exec.Command(bin, "check", "-c", cfg).CombinedOutput()
+	log.WriteString("\n--- sing-box check ---\n")
+	log.Write(checkOut)
+	if checkErr != nil {
+		log.WriteString("\ncheck failed — restoring prev if present\n")
+		if pb, err := os.ReadFile(prev); err == nil && len(pb) > 0 {
+			_ = os.WriteFile(bin, pb, 0o755)
+			_, _ = exec.Command("systemctl", "restart", "sing-box").CombinedOutput()
+			log.WriteString("restored prev + restart\n")
+		}
+		return false, log.String()
+	}
+	restOut, restErr := exec.Command("systemctl", "restart", "sing-box").CombinedOutput()
+	log.WriteString("\n--- restart ---\n")
+	log.Write(restOut)
+	if restErr != nil {
+		log.WriteString("\nrestart error: " + restErr.Error())
+		if pb, err := os.ReadFile(prev); err == nil && len(pb) > 0 {
+			_ = os.WriteFile(bin, pb, 0o755)
+			_, _ = exec.Command("systemctl", "restart", "sing-box").CombinedOutput()
+			log.WriteString("restored prev after failed restart\n")
+		}
+		return false, log.String()
+	}
+	verOut, _ := exec.Command(bin, "version").CombinedOutput()
+	log.WriteString("\n--- version ---\n")
+	log.Write(verOut)
+	active, _ := exec.Command("systemctl", "is-active", "sing-box").CombinedOutput()
+	log.WriteString("active=" + strings.TrimSpace(string(active)) + "\n")
+	ok := strings.TrimSpace(string(active)) == "active"
+	return ok, log.String()
 }
 
 func VersionHint() string {
