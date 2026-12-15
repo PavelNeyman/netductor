@@ -316,9 +316,11 @@ func InstallSingBoxBinaryOnly() error {
 		if st.Mode().Perm()&0o111 == 0 {
 			return fmt.Errorf("existing sing-box binary is not executable")
 		}
-		return nil
-	}
-	if !os.IsNotExist(err) {
+		// Upgrade when pin moved (1.12 → 1.14 etc.); skip only if version matches.
+		if !singBoxNeedsInstall() {
+			return nil
+		}
+	} else if !os.IsNotExist(err) {
 		return fmt.Errorf("inspect sing-box binary: %w", err)
 	}
 
@@ -343,6 +345,9 @@ func InstallSingBoxBinaryOnly() error {
 	if err := writeInstallFileDurable(destination, binary, 0o755); err != nil {
 		return fmt.Errorf("install sing-box binary: %w", err)
 	}
+	writeStateVersion("singbox", tag)
+	_ = os.MkdirAll("/etc/netductor/addons", 0o755)
+	_ = os.WriteFile("/etc/netductor/addons/singbox.tag", []byte(tag+"\n"), 0o644)
 	return nil
 }
 

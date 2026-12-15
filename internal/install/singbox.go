@@ -19,18 +19,56 @@ import (
 
 // pinnedSingBoxTag is the default install target (R11a). Override with /etc/netductor/addons/singbox.tag
 // or NETDUCTOR_SINGBOX_TAG. Floating "latest" is no longer used by default.
-const pinnedSingBoxTag = "v1.12.22" // must match upstream.SingBoxPinnedVersion
+const pinnedSingBoxTag = "v1.14.9" // must match upstream.SingBoxPinnedVersion
 
 func resolveSingBoxTag() string {
+	// Env is the only operator override. Do NOT prefer /etc/netductor/addons/singbox.tag:
+	// that file is written by InstallSingBox and would freeze hosts on an old pin forever.
 	if v := strings.TrimSpace(os.Getenv("NETDUCTOR_SINGBOX_TAG")); v != "" {
+		if !strings.HasPrefix(v, "v") && v != "" && v[0] >= '0' && v[0] <= '9' {
+			v = "v" + v
+		}
 		return v
 	}
-	if b, err := os.ReadFile("/etc/netductor/addons/singbox.tag"); err == nil {
-		if s := strings.TrimSpace(string(b)); s != "" {
-			return s
+	return pinnedSingBoxTag
+}
+
+// installedSingBoxVersion returns the version reported by /usr/local/bin/sing-box (no "v"), or "".
+func installedSingBoxVersion() string {
+	out, err := exec.Command("/usr/local/bin/sing-box", "version").CombinedOutput()
+	if err != nil {
+		return ""
+	}
+	// first line often: "sing-box version 1.14.9"
+	for _, line := range strings.Split(string(out), "\n") {
+		line = strings.TrimSpace(line)
+		low := strings.ToLower(line)
+		if strings.Contains(low, "version") {
+			fields := strings.Fields(line)
+			for i, f := range fields {
+				if strings.EqualFold(f, "version") && i+1 < len(fields) {
+					return strings.TrimPrefix(fields[i+1], "v")
+				}
+			}
 		}
 	}
-	return pinnedSingBoxTag
+	return ""
+}
+
+func wantSingBoxVersion() string {
+	return strings.TrimPrefix(resolveSingBoxTag(), "v")
+}
+
+func singBoxNeedsInstall() bool {
+	if _, err := os.Stat("/usr/local/bin/sing-box"); err != nil {
+		return true
+	}
+	got := installedSingBoxVersion()
+	want := wantSingBoxVersion()
+	if got == "" || want == "" {
+		return true
+	}
+	return got != want
 }
 
 func InstallSingBox() error {
@@ -42,11 +80,12 @@ func InstallSingBox() error {
 
 	tag := resolveSingBoxTag()
 	fmt.Fprintln(os.Stderr, "sing-box pin:", tag)
-	if stateVersion("singbox") == tag {
-		if _, err := os.Stat("/usr/local/bin/sing-box"); err == nil {
-			fmt.Fprintf(os.Stderr, "sing-box %s already installed — skip download\n", tag)
-			goto afterBin
-		}
+	if !singBoxNeedsInstall() && stateVersion("singbox") == tag {
+		fmt.Fprintf(os.Stderr, "sing-box %s already installed — skip download\n", tag)
+		goto afterBin
+	}
+	if got := installedSingBoxVersion(); got != "" && got != wantSingBoxVersion() {
+		fmt.Fprintf(os.Stderr, "sing-box upgrade %s → %s\n", got, wantSingBoxVersion())
 	}
 	if err := downloadSingBoxVersion(binDir, tag); err != nil {
 		return err

@@ -1,3 +1,15 @@
+## 0.9.793
+
+### Changed
+- sing-box **pin 1.12.22 → 1.14.9** (stable) with new tarball SHA256 map.
+- Install prefers code pin over stale `/etc/netductor/addons/singbox.tag`; re-downloads when `sing-box version` ≠ pin.
+- `InstallSingBoxBinaryOnly` upgrades on version mismatch (secondary).
+
+### Apply order
+1. `stack apply v0.9.793` (primary) + secondary agent upgrade
+2. `netductor install singbox` on primary, then secondary
+3. `netductor vpn apply` on primary (pushes config + restart)
+
 ## 0.9.792
 
 ### Fixed
