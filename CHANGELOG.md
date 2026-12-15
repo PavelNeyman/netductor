@@ -1,3 +1,12 @@
+## 0.9.790
+
+### Added
+- Subscription: `GET /sub/{token}/sing-box.json` full client JSON for official SFI/SFM / pure sing-box.
+- TG Access: hub with VLESS / Sub / Core / sing-box JSON / Karing YAML; share as separate QR photo + caption; `copy_text` when ≤256 chars; clear share on menu leave.
+
+### Notes
+- Telegram HTML widgets remain disabled for ordinary bots in production (`INPUT_MEDIA_WIDGET_NOT_ALLOWED`); Access path does not depend on them.
+
 ## 0.9.783
 
 ### Fixed
