@@ -17,20 +17,16 @@ import (
 	"github.com/PavelNeyman/netductor/internal/vpn"
 )
 
-// pinnedSingBoxTag is the default install target. Override only with NETDUCTOR_SINGBOX_TAG
-// (addons/singbox.tag is written for status, not read back — avoids freezing on an old pin).
-const pinnedSingBoxTag = "v1.14.9" // must match upstream.SingBoxPinnedVersion
-
+// resolveSingBoxTag defaults to upstream.SingBoxPinnedVersion.
+// Override only with NETDUCTOR_SINGBOX_TAG (addons/singbox.tag is written for status, not read).
 func resolveSingBoxTag() string {
-	// Env is the only operator override. Do NOT prefer /etc/netductor/addons/singbox.tag:
-	// that file is written by InstallSingBox and would freeze hosts on an old pin forever.
 	if v := strings.TrimSpace(os.Getenv("NETDUCTOR_SINGBOX_TAG")); v != "" {
 		if !strings.HasPrefix(v, "v") && v != "" && v[0] >= '0' && v[0] <= '9' {
 			v = "v" + v
 		}
 		return v
 	}
-	return pinnedSingBoxTag
+	return "v" + upstream.SingBoxPinnedVersion
 }
 
 // installedSingBoxVersion returns the version reported by /usr/local/bin/sing-box (no "v"), or "".
@@ -63,12 +59,33 @@ func singBoxNeedsInstall() bool {
 	if _, err := os.Stat("/usr/local/bin/sing-box"); err != nil {
 		return true
 	}
-	got := installedSingBoxVersion()
 	want := wantSingBoxVersion()
-	if got == "" || want == "" {
+	if want == "" {
 		return true
 	}
-	return got != want
+	got := installedSingBoxVersion()
+	if got == want {
+		return false
+	}
+	if got == "" {
+		// Unreadable version output — trust state if it already records this pin.
+		st := stateVersion("singbox")
+		if st == "v"+want || st == want {
+			return false
+		}
+		return true
+	}
+	return true
+}
+
+// SingBoxAtPin is true when /usr/local/bin/sing-box reports the configured pin.
+func SingBoxAtPin() bool {
+	if _, err := os.Stat("/usr/local/bin/sing-box"); err != nil {
+		return false
+	}
+	got := installedSingBoxVersion()
+	want := wantSingBoxVersion()
+	return got != "" && want != "" && got == want
 }
 
 func InstallSingBox() error {
@@ -80,6 +97,7 @@ func InstallSingBox() error {
 
 	tag := resolveSingBoxTag()
 	fmt.Fprintln(os.Stderr, "sing-box pin:", tag)
+	binaryUpdated := false
 	if !singBoxNeedsInstall() && stateVersion("singbox") == tag {
 		fmt.Fprintf(os.Stderr, "sing-box %s already installed — skip download\n", tag)
 		goto afterBin
@@ -90,6 +108,7 @@ func InstallSingBox() error {
 	if err := downloadSingBoxVersion(binDir, tag); err != nil {
 		return err
 	}
+	binaryUpdated = true
 	writeStateVersion("singbox", tag)
 	_ = os.MkdirAll("/etc/netductor/addons", 0o755)
 	_ = os.WriteFile("/etc/netductor/addons/singbox.tag", []byte(tag+"\n"), 0o644)
@@ -158,6 +177,10 @@ WantedBy=multi-user.target
 `
 	if err := writeUnit("sing-box.service", unit); err != nil {
 		return err
+	}
+	if _, err := os.Stat(filepath.Join(confDir, "config.json")); err == nil && !binaryUpdated {
+		fmt.Fprintln(os.Stderr, "sing-box unit refreshed — skip enableStart (no binary change)")
+		return nil
 	}
 	return enableStart("sing-box")
 }

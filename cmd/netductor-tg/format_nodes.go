@@ -335,16 +335,16 @@ func installSingBoxPin(id string) string {
 	go func() {
 		defer primarySingBoxInstallBusy.Store(false)
 		out := runPrimarySingBoxPinInstall()
-		ok := "✅"
-		if strings.Contains(out, "check failed") || strings.Contains(out, "install error") || strings.Contains(out, "restart error") {
-			ok = "❌"
+		ok := "❌"
+		if strings.Contains(out, "active=active") && !strings.Contains(out, "check failed") && !strings.Contains(out, "install error") && !strings.Contains(out, "restart error") {
+			ok = "✅"
 		}
 		if len(out) > 3000 {
 			out = out[len(out)-3000:]
 		}
-		_ = notify.Telegram(ok + " <b>Primary sing-box pin</b>\n<pre>" + out + "</pre>")
+		_ = notify.Telegram(ok + " <b>Primary sing-box pin</b>\n<pre>" + tgEscapePre(out) + "</pre>")
 	}()
-	return "started on primary (background)\nTG alert when finished (binary-only + check + restart)."
+	return "started on primary (background)\nTG alert when finished (binary-only + check; restart only if pin changed)."
 }
 
 func runPrimarySingBoxPinInstall() string {
@@ -352,6 +352,13 @@ func runPrimarySingBoxPinInstall() string {
 	const prev = "/usr/local/bin/sing-box.prev"
 	const cfg = "/usr/local/etc/sing-box/config.json"
 	var b strings.Builder
+
+	beforeVer := ""
+	if out, err := exec.Command(bin, "version").CombinedOutput(); err == nil {
+		beforeVer = extractPrimarySingBoxVer(string(out))
+		b.WriteString("before=" + beforeVer + "\n")
+	}
+
 	if st, err := os.Stat(bin); err == nil && st.Mode().IsRegular() {
 		if data, err := os.ReadFile(bin); err == nil && len(data) > 0 {
 			_ = os.WriteFile(prev, data, 0o755)
@@ -367,6 +374,14 @@ func runPrimarySingBoxPinInstall() string {
 	if _, err := os.Stat(bin + ".prev"); err == nil {
 		_ = os.Rename(bin+".prev", prev)
 	}
+
+	afterVer := ""
+	if aout, aerr := exec.Command(bin, "version").CombinedOutput(); aerr == nil {
+		afterVer = extractPrimarySingBoxVer(string(aout))
+	}
+	skipped := strings.Contains(string(out), "already at pin") || strings.Contains(string(out), "skip download")
+	unchanged := beforeVer != "" && beforeVer == afterVer
+
 	check, cerr := exec.Command(bin, "check", "-c", cfg).CombinedOutput()
 	b.WriteString("\n--- check ---\n")
 	b.Write(check)
@@ -378,6 +393,15 @@ func runPrimarySingBoxPinInstall() string {
 		}
 		return b.String()
 	}
+
+	if skipped || unchanged {
+		b.WriteString("\nalready at pin — skip restart\n")
+		b.WriteString("after=" + afterVer + "\n")
+		active, _ := exec.Command("systemctl", "is-active", "sing-box").CombinedOutput()
+		b.WriteString("active=" + strings.TrimSpace(string(active)) + "\n")
+		return b.String()
+	}
+
 	rest, rerr := exec.Command("systemctl", "restart", "sing-box").CombinedOutput()
 	b.WriteString("\n--- restart ---\n")
 	b.Write(rest)
@@ -393,7 +417,28 @@ func runPrimarySingBoxPinInstall() string {
 	ver, _ := exec.Command(bin, "version").CombinedOutput()
 	b.WriteString("\n--- version ---\n")
 	b.Write(ver)
+	active, _ := exec.Command("systemctl", "is-active", "sing-box").CombinedOutput()
+	b.WriteString("active=" + strings.TrimSpace(string(active)) + "\n")
 	return b.String()
+}
+
+func extractPrimarySingBoxVer(versionOutput string) string {
+	for _, line := range strings.Split(versionOutput, "\n") {
+		fields := strings.Fields(strings.TrimSpace(line))
+		for i, f := range fields {
+			if strings.EqualFold(f, "version") && i+1 < len(fields) {
+				return strings.TrimPrefix(fields[i+1], "v")
+			}
+		}
+	}
+	return ""
+}
+
+func tgEscapePre(s string) string {
+	s = strings.ReplaceAll(s, "&", "&amp;")
+	s = strings.ReplaceAll(s, "<", "&lt;")
+	s = strings.ReplaceAll(s, ">", "&gt;")
+	return s
 }
 
 

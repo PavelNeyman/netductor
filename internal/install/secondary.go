@@ -316,8 +316,9 @@ func InstallSingBoxBinaryOnly() error {
 		if st.Mode().Perm()&0o111 == 0 {
 			return fmt.Errorf("existing sing-box binary is not executable")
 		}
-		// Upgrade when pin moved (1.12 → 1.14 etc.); skip only if version matches.
+		// Upgrade when pin moved; skip only if version matches.
 		if !singBoxNeedsInstall() {
+			fmt.Fprintln(os.Stderr, "sing-box already at pin — skip download")
 			return nil
 		}
 	} else if !os.IsNotExist(err) {

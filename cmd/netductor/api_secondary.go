@@ -641,6 +641,12 @@ func redactSecondaryCmdLog(cmd, log string) string {
 	switch base {
 	case "ssh_keys", "ssh_allowlist":
 		return integrity.SummarizeAuthorizedKeysForNotify(log)
+	case "install":
+		// install:singbox — keep more of the tail (version / active)
+		if len(log) > 3500 {
+			return log[len(log)-3500:]
+		}
+		return log
 	}
 	if len(log) > 800 {
 		return log[len(log)-800:]

@@ -79,7 +79,12 @@ func EnsureSingBox(dest string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	if err := os.WriteFile(dest, data, 0o755); err != nil {
+	tmpDest := dest + ".new"
+	if err := os.WriteFile(tmpDest, data, 0o755); err != nil {
+		return "", err
+	}
+	if err := os.Rename(tmpDest, dest); err != nil {
+		_ = os.Remove(tmpDest)
 		return "", err
 	}
 	return dest, nil

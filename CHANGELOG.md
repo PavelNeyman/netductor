@@ -8,6 +8,15 @@
 - **M5** comment: pin override is env-only.
 - `InstallSingBoxBinaryOnly` keeps `sing-box.prev` before replace.
 
+### Fixed (round 3)
+- Skip restart when already at pin (P+S); binary-only reports "already at pin".
+- Full InstallSingBox: skip enableStart when config exists and binary unchanged.
+- Secondary install:singbox runs in background; result via next heartbeat CmdDone.
+- Primary TG success uses active=active; log HTML-escaped.
+- singBoxNeedsInstall: empty probe trusts matching state version.
+- Pin tag from upstream.SingBoxPinnedVersion only.
+- Edge EnsureSingBox: atomic rename; install:singbox TG log tail 3500.
+
 ### Fixed (continued)
 - Primary TG pin runs in **background** + TG alert; busy-lock against double-tap.
 - Secondary `install:singbox` busy-lock against concurrent runs.
