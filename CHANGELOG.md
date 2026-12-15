@@ -1,3 +1,11 @@
+## 0.9.791
+
+### Fixed
+- Client `sing-box.json`: remove legacy inbound `sniff` and `block` outbound (sing-box 1.13 removed); use route `action: sniff|reject`.
+
+### Added
+- TG Access: download sing-box client JSON as a document file (`JSON file` / share button).
+
 ## 0.9.790
 
 ### Added

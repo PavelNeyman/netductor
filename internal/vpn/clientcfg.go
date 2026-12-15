@@ -408,9 +408,9 @@ func SingBoxClientJSON(e ClientEndpoints) ([]byte, error) {
 	if e.SecondarySNI == "" {
 		e.SecondarySNI = DefaultRealitySNI
 	}
+	// sing-box 1.11+: no legacy block outbound — use route action "reject".
 	outbounds := []any{
 		map[string]any{"type": "direct", "tag": "direct"},
-		map[string]any{"type": "block", "tag": "block"},
 	}
 	final := "direct"
 	hasRelay := e.SecondaryHost != "" && e.SecondaryPBK != ""
@@ -453,12 +453,13 @@ func SingBoxClientJSON(e ClientEndpoints) ([]byte, error) {
 			"strategy":          "ipv4_only",
 			"independent_cache": true,
 		},
+		// 1.11–1.13: no legacy inbound sniff/domain_strategy — use route actions instead.
 		"inbounds": []any{
 			map[string]any{
 				"type": "tun", "tag": "tun-in",
-				"address":    []string{"172.19.0.1/30"},
-				"auto_route": true, "strict_route": true,
-				"sniff": true,
+				"address":     []string{"172.19.0.1/30"},
+				"auto_route":  true,
+				"strict_route": true,
 			},
 		},
 		"outbounds": outbounds,
@@ -477,8 +478,8 @@ func SingBoxClientJSON(e ClientEndpoints) ([]byte, error) {
 				map[string]any{"protocol": "dns", "action": "hijack-dns"},
 				map[string]any{"ip_is_private": true, "outbound": "direct"},
 				// WL tip: UDP/443 (QUIC) is usually dropped — avoid stalls
-				map[string]any{"network": "udp", "port": 443, "outbound": "block"},
-				map[string]any{"ip_version": 6, "outbound": "block"},
+				map[string]any{"network": "udp", "port": 443, "action": "reject"},
+				map[string]any{"ip_version": 6, "action": "reject"},
 				// RU/gov/banks: home ISP (or local stack) — not foreign primary
 				map[string]any{"domain_suffix": RuDirectSuffixes(), "outbound": "direct"},
 				map[string]any{"domain_keyword": RuDirectKeywords(), "outbound": "direct"},

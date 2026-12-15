@@ -62,6 +62,10 @@ func handleCBUsers(token string, chat int64, msgID int, data string) bool {
 				if len(parts) >= 4 && parts[3] != "" {
 					mode = parts[3]
 				}
+				if mode == "singboxfile" || mode == "sbfile" {
+					sendSingBoxClientDocument(token, chat, name)
+					return true
+				}
 				showUserAccess(token, chat, msgID, name, mode)
 			case "link":
 				showUserAccess(token, chat, msgID, name, "hub")

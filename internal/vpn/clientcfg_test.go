@@ -26,6 +26,27 @@ func TestSingBoxClientJSON_RUDirect(t *testing.T) {
 	if err := json.Unmarshal(b, &m); err != nil {
 		t.Fatal(err)
 	}
+	// 1.13: no legacy inbound "sniff": true / block outbound
+	if strings.Contains(s, `"sniff": true`) || strings.Contains(s, `"sniff":true`) {
+		t.Fatal("legacy inbound sniff field still present")
+	}
+	if strings.Contains(s, `"type": "block"`) || strings.Contains(s, `"type":"block"`) {
+		t.Fatal("legacy block outbound still present")
+	}
+	if !strings.Contains(s, `"action": "reject"`) {
+		t.Fatal("expected reject action for blocked traffic")
+	}
+	if !strings.Contains(s, `"action": "sniff"`) {
+		t.Fatal("expected route sniff action")
+	}
+	inbounds, _ := m["inbounds"].([]any)
+	if len(inbounds) == 0 {
+		t.Fatal("no inbounds")
+	}
+	in0, _ := inbounds[0].(map[string]any)
+	if _, ok := in0["sniff"]; ok {
+		t.Fatal("inbound still has sniff key")
+	}
 }
 
 func TestShadowrocketRoutingHasGEOIP(t *testing.T) {

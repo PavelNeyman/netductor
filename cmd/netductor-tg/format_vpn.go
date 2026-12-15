@@ -658,8 +658,11 @@ func showUserAccess(token string, chat int64, msgID int, name, mode string) {
 	if len(uri) <= 256 {
 		kbRows = append(kbRows, []map[string]any{btnCopy("📋 Copy link", uri)})
 	}
-	if mode == "sub" || mode == "singbox" || mode == "karingyaml" || strings.HasPrefix(uri, "http") {
+	if mode == "sub" || mode == "singbox" || mode == "sing-box" || mode == "sbjson" || mode == "karingyaml" || strings.HasPrefix(uri, "http") {
 		kbRows = append(kbRows, []map[string]any{{"text": "🌐 Open URL", "url": uri}})
+	}
+	if mode == "singbox" || mode == "sing-box" || mode == "sbjson" {
+		kbRows = append(kbRows, []map[string]any{btn("📄 Download JSON file", "u:access:"+name+":singboxfile", "primary")})
 	}
 	kbRows = append(kbRows, []map[string]any{btn("✖️ Close share", "u:access:"+name+":hub", "")})
 	shareKB := map[string]any{"inline_keyboard": kbRows}
@@ -704,7 +707,8 @@ func formatAccessHubHTML(name string) string {
 	b.WriteString(`<tg-button type="callback_data" data="u:access:` + name + `:core">` + T("mode_primary") + `</tg-button>`)
 	b.WriteString(`</tg-button-row>` + nl)
 	b.WriteString(`<tg-button-row align="left">`)
-	b.WriteString(`<tg-button type="callback_data" data="u:access:` + name + `:singbox">sing-box JSON</tg-button>`)
+	b.WriteString(`<tg-button type="callback_data" data="u:access:` + name + `:singbox">sing-box URL</tg-button>`)
+	b.WriteString(`<tg-button type="callback_data" data="u:access:` + name + `:singboxfile">📄 JSON file</tg-button>`)
 	b.WriteString(`<tg-button type="callback_data" data="u:access:` + name + `:karingyaml">Karing YAML</tg-button>`)
 	b.WriteString(`</tg-button-row>` + nl)
 	if showWorkProfileButton(name) {
@@ -716,7 +720,8 @@ func formatAccessHubHTML(name string) string {
 func userAccessHubKeyboard(name string) map[string]any {
 	rows := [][]map[string]any{
 		{btn("VLESS", "u:access:"+name+":vless", ""), btn("Sub", "u:access:"+name+":sub", "primary"), btn(T("mode_primary"), "u:access:"+name+":core", "")},
-		{btn("sing-box JSON", "u:access:"+name+":singbox", ""), btn("Karing YAML", "u:access:"+name+":karingyaml", "")},
+		{btn("sing-box URL", "u:access:"+name+":singbox", ""), btn("📄 JSON file", "u:access:"+name+":singboxfile", "primary")},
+		{btn("Karing YAML", "u:access:"+name+":karingyaml", "")},
 		{btn(T("user_card"), "u:open:"+name, ""), btn(T("users"), "m:users", "")},
 		{btn(T("main_menu"), "m:menu", "primary")},
 	}
@@ -996,5 +1001,28 @@ func sendKaringShortcutsGuide(token string, chat int64, userName string) {
 			fn, data := vpn.BuildIOSShortcutKaringImport(prof, yamlURL)
 			sendOne(fn, data, "📎 "+fn+" · install-config "+prof)
 		}
+	}
+}
+
+
+// sendSingBoxClientDocument writes a fresh client JSON and sends it as a Telegram document.
+func sendSingBoxClientDocument(token string, chat int64, name string) {
+	body, err := vpn.SubscriptionSingBoxJSON(name)
+	if err != nil {
+		sendHTML(token, chat, "❌ sing-box JSON: "+esc(err.Error()), userAccessHubKeyboard(name))
+		return
+	}
+	dir := filepath.Join("/tmp", "nd-sb-client")
+	_ = os.MkdirAll(dir, 0o700)
+	path := filepath.Join(dir, "nd-sing-box-"+name+".json")
+	if err := os.WriteFile(path, body, 0o600); err != nil {
+		sendHTML(token, chat, "❌ write: "+esc(err.Error()), userAccessHubKeyboard(name))
+		return
+	}
+	cap := "📄 <b>sing-box client</b> · <code>" + esc(name) + "</code>\n"
+	cap += "<i>Import as local profile in SFI/SFM / pure sing-box (1.13+).</i>"
+	if err := sendDocumentFile(token, chat, path, cap, userAccessHubKeyboard(name)); err != nil {
+		fmt.Fprintln(os.Stderr, "sendSingBoxClientDocument:", err)
+		sendHTML(token, chat, "❌ send document: "+esc(err.Error()), userAccessHubKeyboard(name))
 	}
 }
