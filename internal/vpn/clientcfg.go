@@ -415,32 +415,36 @@ func SingBoxClientJSON(e ClientEndpoints) ([]byte, error) {
 	hasRelay := e.SecondaryHost != "" && e.SecondaryPBK != ""
 	hasCore := e.CoreHost != "" && e.CorePBK != ""
 
-	// Selectable paths (order = UI order). Default prefers dual-hop when available.
-	var choices []string
+	// Selectable paths. mainChoices = stable dual-hop/secondary/core for urltest "auto".
+	// abChoices = uplink-AB experiments — selector only (not probed every interval).
+	secPort := e.SecondaryPort
+	if secPort <= 0 {
+		secPort = 443
+	}
+	var mainChoices []string
+	var abChoices []string
 	var preferred string
 	if hasRelay {
-		outbounds = append(outbounds, vlessOutbound("secondary", e.SecondaryHost, e.SecondaryPort, e.UUID, e.SecondarySNI, e.SecondaryPBK, e.SecondarySID, ""))
+		outbounds = append(outbounds, vlessOutbound("secondary", e.SecondaryHost, secPort, e.UUID, e.SecondarySNI, e.SecondaryPBK, e.SecondarySID, ""))
 	}
 	if hasCore {
 		if hasRelay {
 			outbounds = append(outbounds, vlessOutbound("core-via-secondary", e.CoreHost, e.CorePort, e.UUID, e.CoreSNI, e.CorePBK, e.CoreSID, "secondary"))
 			outbounds = append(outbounds, vlessOutbound("core", e.CoreHost, e.CorePort, e.UUID, e.CoreSNI, e.CorePBK, e.CoreSID, ""))
-			choices = []string{"core-via-secondary", "secondary", "core"}
+			mainChoices = []string{"core-via-secondary", "secondary", "core"}
 			preferred = "core-via-secondary"
 		} else {
 			outbounds = append(outbounds, vlessOutbound("core", e.CoreHost, e.CorePort, e.UUID, e.CoreSNI, e.CorePBK, e.CoreSID, ""))
-			choices = []string{"core"}
+			mainChoices = []string{"core"}
 			preferred = "core"
 		}
 	} else if hasRelay {
-		choices = []string{"secondary"}
+		mainChoices = []string{"secondary"}
 		preferred = "secondary"
 	}
 
-	// Uplink A/B experimental inbounds on secondary (same Reality; different ports / underlays).
-	// Only when enabled for this user — mirrors SubscriptionBody URI list.
+	// Uplink A/B: read-only resolve (no Ensure* on subscription GET — material from enable/apply).
 	if hasRelay && e.Name != "" && UplinkABUserAllowed(e.Name) {
-		_ = EnsureUplinkABMaterial()
 		cfgAB := LoadUplinkABConfig()
 		sniAB := e.SecondarySNI
 		if sniAB == "" {
@@ -452,7 +456,7 @@ func SingBoxClientJSON(e ClientEndpoints) ([]byte, error) {
 			}
 			tag := "ab-" + p.ID
 			outbounds = append(outbounds, vlessOutbound(tag, e.SecondaryHost, p.Port, e.UUID, sniAB, e.SecondaryPBK, e.SecondarySID, ""))
-			choices = append(choices, tag)
+			abChoices = append(abChoices, tag)
 		}
 		for _, p := range ResolveUplinkABReverseProfiles(cfgAB) {
 			if p.Port <= 0 {
@@ -460,26 +464,35 @@ func SingBoxClientJSON(e ClientEndpoints) ([]byte, error) {
 			}
 			tag := "ab-rev-" + p.ID
 			outbounds = append(outbounds, vlessOutbound(tag, e.SecondaryHost, p.Port, e.UUID, sniAB, e.SecondaryPBK, e.SecondarySID, ""))
-			choices = append(choices, tag)
+			abChoices = append(abChoices, tag)
 		}
 	}
 
+	// selector/urltest shape matches docs:
+	// https://sing-box.sagernet.org/configuration/outbound/selector/
+	// https://sing-box.sagernet.org/configuration/outbound/urltest/
 	final := "direct"
-	if len(choices) > 0 {
-		// urltest among proxy paths (excludes direct) for optional "auto"
-		autoMembers := append([]string{}, choices...)
-		outbounds = append(outbounds, map[string]any{
-			"type": "urltest", "tag": "auto",
-			"outbounds": autoMembers,
-			"url":       "https://www.gstatic.com/generate_204",
-			"interval":  "5m",
-		})
-		sel := append([]string{"auto"}, choices...)
+	allChoices := append(append([]string{}, mainChoices...), abChoices...)
+	if len(allChoices) > 0 {
+		sel := make([]string, 0, len(allChoices)+2)
+		if len(mainChoices) > 0 {
+			outbounds = append(outbounds, map[string]any{
+				"type": "urltest", "tag": "auto",
+				"outbounds": mainChoices,
+				"url":       "https://www.gstatic.com/generate_204",
+				"interval":  "5m",
+			})
+			sel = append(sel, "auto")
+		}
+		sel = append(sel, allChoices...)
 		sel = append(sel, "direct")
+		if preferred == "" {
+			preferred = allChoices[0]
+		}
 		outbounds = append(outbounds, map[string]any{
 			"type": "selector", "tag": "proxy",
 			"outbounds": sel,
-			"default":   preferred, // manual default path; user may switch to auto/others
+			"default":   preferred,
 		})
 		final = "proxy"
 	}
