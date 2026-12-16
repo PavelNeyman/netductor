@@ -319,7 +319,7 @@ func UplinkABReverseSubscriptionLinks(name, uuid, relayIP, pbk, sid, sniName str
 	if len(profs) == 0 {
 		return nil
 	}
-	host := strings.TrimSpace(relayIP)
+	host := clientDialHost(relayIP)
 	if host == "" {
 		return nil
 	}

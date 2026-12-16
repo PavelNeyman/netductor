@@ -50,7 +50,16 @@ func TestSingBoxClientJSON_RUDirect(t *testing.T) {
 	if _, ok := in0["sniff"]; ok {
 		t.Fatal("inbound still has sniff key")
 	}
+	exp, _ := m["experimental"].(map[string]any)
+	if exp == nil {
+		t.Fatal("expected experimental.clash_api for selector control")
+	}
+	ca, _ := exp["clash_api"].(map[string]any)
+	if ca == nil || ca["external_controller"] == nil {
+		t.Fatal("missing clash_api.external_controller")
+	}
 }
+
 
 func TestShadowrocketRoutingHasGEOIP(t *testing.T) {
 	rules := ShadowrocketRuDirectRules()

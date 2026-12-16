@@ -330,6 +330,24 @@ func ResolveClientEndpoints(name, uuid string) ClientEndpoints {
 	return e
 }
 
+// clientDialHost is the host clients dial for secondary/AB VLESS.
+// Prefer topology host (active → advertise DNS, prepared → public IP); fallback env/file.
+func clientDialHost(secondaryOrRelay string) string {
+	h := strings.TrimSpace(secondaryOrRelay)
+	if h != "" {
+		return h
+	}
+	if h := strings.TrimSpace(os.Getenv("NETDUCTOR_VPN_HOST")); h != "" {
+		return h
+	}
+	if b, err := os.ReadFile(filepath.Join(paths.EtcDir(), "vpn_hostname")); err == nil {
+		if h := strings.TrimSpace(string(b)); h != "" {
+			return h
+		}
+	}
+	return ""
+}
+
 func ClientLinkForSecondaryLocal(name, uuid, relayIP, pbk, sid, sniName string) string {
 	return ClientLinkForSecondaryProfile(name, uuid, relayIP, pbk, sid, sniName, "nd-secondary")
 }
@@ -337,17 +355,8 @@ func ClientLinkForSecondaryLocal(name, uuid, relayIP, pbk, sid, sniName string) 
 // ClientLinkForSecondaryProfile creates a VLESS URI for one Secondary.
 // The profile label distinguishes entries that share DNS but use different Reality keys.
 func ClientLinkForSecondaryProfile(name, uuid, relayIP, pbk, sid, sniName, profileLabel string) string {
-	// Host policy is applied by loadOnlineSecondarys (active → vpn hostname,
-	// prepared/ready → public IP). Do not force hostname again here — that
-	// made every dual-S profile point at the old DNS target.
-	host := strings.TrimSpace(relayIP)
-	if host == "" {
-		if h := strings.TrimSpace(os.Getenv("NETDUCTOR_VPN_HOST")); h != "" {
-			host = h
-		} else if b, err := os.ReadFile(filepath.Join(paths.EtcDir(), "vpn_hostname")); err == nil && strings.TrimSpace(string(b)) != "" {
-			host = strings.TrimSpace(string(b))
-		}
-	}
+	// Host from loadOnlineSecondarys / caller; do not re-prefer global DNS over explicit IP.
+	host := clientDialHost(relayIP)
 	if sniName == "" {
 		sniName = DefaultRealitySNI
 	}
@@ -450,20 +459,21 @@ func SingBoxClientJSON(e ClientEndpoints) ([]byte, error) {
 		if sniAB == "" {
 			sniAB = DefaultRealitySNI
 		}
+		abHost := clientDialHost(e.SecondaryHost)
 		for _, p := range ResolveUplinkABProfiles(cfgAB) {
-			if p.Port <= 0 {
+			if p.Port <= 0 || abHost == "" {
 				continue
 			}
 			tag := "ab-" + p.ID
-			outbounds = append(outbounds, vlessOutbound(tag, e.SecondaryHost, p.Port, e.UUID, sniAB, e.SecondaryPBK, e.SecondarySID, ""))
+			outbounds = append(outbounds, vlessOutbound(tag, abHost, p.Port, e.UUID, sniAB, e.SecondaryPBK, e.SecondarySID, ""))
 			abChoices = append(abChoices, tag)
 		}
 		for _, p := range ResolveUplinkABReverseProfiles(cfgAB) {
-			if p.Port <= 0 {
+			if p.Port <= 0 || abHost == "" {
 				continue
 			}
 			tag := "ab-rev-" + p.ID
-			outbounds = append(outbounds, vlessOutbound(tag, e.SecondaryHost, p.Port, e.UUID, sniAB, e.SecondaryPBK, e.SecondarySID, ""))
+			outbounds = append(outbounds, vlessOutbound(tag, abHost, p.Port, e.UUID, sniAB, e.SecondaryPBK, e.SecondarySID, ""))
 			abChoices = append(abChoices, tag)
 		}
 	}
@@ -567,6 +577,8 @@ func SingBoxClientJSON(e ClientEndpoints) ([]byte, error) {
 			}
 		}
 	}
+	// Selector/urltest switch via Clash API (localhost only). Required for pure sing-box UX.
+	AttachExperimentalClashAPI(cfg)
 	return json.MarshalIndent(cfg, "", "  ")
 }
 

@@ -876,14 +876,9 @@ func UplinkABSubscriptionLinks(name, uuid, relayIP, pbk, sid, sniName string) []
 	if sniName == "" {
 		sniName = DefaultRealitySNI
 	}
-	host := strings.TrimSpace(os.Getenv("NETDUCTOR_VPN_HOST"))
+	host := clientDialHost(relayIP)
 	if host == "" {
-		if b, err := os.ReadFile(filepath.Join(paths.EtcDir(), "vpn_hostname")); err == nil {
-			host = strings.TrimSpace(string(b))
-		}
-	}
-	if host == "" {
-		host = relayIP
+		return rev
 	}
 	var links []string
 	for _, p := range profs {
