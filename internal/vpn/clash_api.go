@@ -62,3 +62,35 @@ func AttachExperimentalClashAPI(cfg map[string]any) {
 	}
 	cfg["experimental"] = exp
 }
+
+// AttachClientExperimentalClashAPI sets clash_api for *client* profiles (SFI/SFM JSON).
+// Always 127.0.0.1 — never NETDUCTOR_CLASH_API from the primary host (server apply uses AttachExperimentalClashAPI).
+// Disable for a generated profile: NETDUCTOR_CLIENT_CLASH_API=off.
+func AttachClientExperimentalClashAPI(cfg map[string]any) {
+	if cfg == nil {
+		return
+	}
+	v := strings.TrimSpace(os.Getenv("NETDUCTOR_CLIENT_CLASH_API"))
+	if v == "0" || v == "off" || v == "false" || v == "no" {
+		return
+	}
+	addr := DefaultClashAPIAddr
+	if v != "" {
+		// optional override still forced to loopback
+		if !strings.Contains(v, ":") {
+			if _, err := strconv.Atoi(v); err == nil {
+				addr = "127.0.0.1:" + v
+			}
+		} else if strings.HasPrefix(v, "127.0.0.1:") || strings.HasPrefix(v, "localhost:") {
+			addr = v
+		}
+		// ignore non-loopback overrides
+	}
+	cfg["experimental"] = map[string]any{
+		"clash_api": map[string]any{
+			"external_controller": addr,
+			"secret":              "",
+		},
+	}
+}
+

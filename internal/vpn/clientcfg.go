@@ -430,20 +430,29 @@ func SingBoxClientJSON(e ClientEndpoints) ([]byte, error) {
 	if secPort <= 0 {
 		secPort = 443
 	}
+	corePort := e.CorePort
+	if corePort <= 0 {
+		corePort = 443
+	}
+	secHost := clientDialHost(e.SecondaryHost)
+	coreHost := strings.TrimSpace(e.CoreHost)
 	var mainChoices []string
 	var abChoices []string
 	var preferred string
 	if hasRelay {
-		outbounds = append(outbounds, vlessOutbound("secondary", e.SecondaryHost, secPort, e.UUID, e.SecondarySNI, e.SecondaryPBK, e.SecondarySID, ""))
+		if secHost == "" {
+			secHost = strings.TrimSpace(e.SecondaryHost)
+		}
+		outbounds = append(outbounds, vlessOutbound("secondary", secHost, secPort, e.UUID, e.SecondarySNI, e.SecondaryPBK, e.SecondarySID, ""))
 	}
 	if hasCore {
 		if hasRelay {
-			outbounds = append(outbounds, vlessOutbound("core-via-secondary", e.CoreHost, e.CorePort, e.UUID, e.CoreSNI, e.CorePBK, e.CoreSID, "secondary"))
-			outbounds = append(outbounds, vlessOutbound("core", e.CoreHost, e.CorePort, e.UUID, e.CoreSNI, e.CorePBK, e.CoreSID, ""))
+			outbounds = append(outbounds, vlessOutbound("core-via-secondary", coreHost, corePort, e.UUID, e.CoreSNI, e.CorePBK, e.CoreSID, "secondary"))
+			outbounds = append(outbounds, vlessOutbound("core", coreHost, corePort, e.UUID, e.CoreSNI, e.CorePBK, e.CoreSID, ""))
 			mainChoices = []string{"core-via-secondary", "secondary", "core"}
 			preferred = "core-via-secondary"
 		} else {
-			outbounds = append(outbounds, vlessOutbound("core", e.CoreHost, e.CorePort, e.UUID, e.CoreSNI, e.CorePBK, e.CoreSID, ""))
+			outbounds = append(outbounds, vlessOutbound("core", coreHost, corePort, e.UUID, e.CoreSNI, e.CorePBK, e.CoreSID, ""))
 			mainChoices = []string{"core"}
 			preferred = "core"
 		}
@@ -578,7 +587,7 @@ func SingBoxClientJSON(e ClientEndpoints) ([]byte, error) {
 		}
 	}
 	// Selector/urltest switch via Clash API (localhost only). Required for pure sing-box UX.
-	AttachExperimentalClashAPI(cfg)
+	AttachClientExperimentalClashAPI(cfg)
 	return json.MarshalIndent(cfg, "", "  ")
 }
 

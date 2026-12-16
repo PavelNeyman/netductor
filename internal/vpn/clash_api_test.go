@@ -46,3 +46,18 @@ func TestAttachExperimental(t *testing.T) {
 		t.Fatal("missing experimental")
 	}
 }
+
+
+func TestAttachClientClashAPIIgnoresServerEnvOff(t *testing.T) {
+	t.Setenv("NETDUCTOR_CLASH_API", "off")
+	t.Setenv("NETDUCTOR_CLIENT_CLASH_API", "")
+	cfg := map[string]any{}
+	AttachClientExperimentalClashAPI(cfg)
+	if cfg["experimental"] == nil {
+		t.Fatal("client clash_api must not follow NETDUCTOR_CLASH_API=off")
+	}
+	ca := cfg["experimental"].(map[string]any)["clash_api"].(map[string]any)
+	if ca["external_controller"] != DefaultClashAPIAddr {
+		t.Fatalf("controller=%v", ca["external_controller"])
+	}
+}
