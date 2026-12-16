@@ -437,6 +437,33 @@ func SingBoxClientJSON(e ClientEndpoints) ([]byte, error) {
 		preferred = "secondary"
 	}
 
+	// Uplink A/B experimental inbounds on secondary (same Reality; different ports / underlays).
+	// Only when enabled for this user — mirrors SubscriptionBody URI list.
+	if hasRelay && e.Name != "" && UplinkABUserAllowed(e.Name) {
+		_ = EnsureUplinkABMaterial()
+		cfgAB := LoadUplinkABConfig()
+		sniAB := e.SecondarySNI
+		if sniAB == "" {
+			sniAB = DefaultRealitySNI
+		}
+		for _, p := range ResolveUplinkABProfiles(cfgAB) {
+			if p.Port <= 0 {
+				continue
+			}
+			tag := "ab-" + p.ID
+			outbounds = append(outbounds, vlessOutbound(tag, e.SecondaryHost, p.Port, e.UUID, sniAB, e.SecondaryPBK, e.SecondarySID, ""))
+			choices = append(choices, tag)
+		}
+		for _, p := range ResolveUplinkABReverseProfiles(cfgAB) {
+			if p.Port <= 0 {
+				continue
+			}
+			tag := "ab-rev-" + p.ID
+			outbounds = append(outbounds, vlessOutbound(tag, e.SecondaryHost, p.Port, e.UUID, sniAB, e.SecondaryPBK, e.SecondarySID, ""))
+			choices = append(choices, tag)
+		}
+	}
+
 	final := "direct"
 	if len(choices) > 0 {
 		// urltest among proxy paths (excludes direct) for optional "auto"

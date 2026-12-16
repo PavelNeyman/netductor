@@ -93,4 +93,9 @@ func TestSingBoxClientJSON_Selector(t *testing.T) {
 	if route["final"] != "proxy" {
 		t.Fatalf("final=%v", route["final"])
 	}
+	// AB off by default in empty state dir — must not inject ab-* tags
+	if strings.Contains(s, `"tag": "ab-`) || strings.Contains(s, `"tag":"ab-`) {
+		t.Fatal("unexpected ab-* outbound without uplink-ab enabled")
+	}
 }
+
