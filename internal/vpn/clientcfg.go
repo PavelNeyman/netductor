@@ -412,29 +412,49 @@ func SingBoxClientJSON(e ClientEndpoints) ([]byte, error) {
 	outbounds := []any{
 		map[string]any{"type": "direct", "tag": "direct"},
 	}
-	final := "direct"
 	hasRelay := e.SecondaryHost != "" && e.SecondaryPBK != ""
 	hasCore := e.CoreHost != "" && e.CorePBK != ""
 
+	// Selectable paths (order = UI order). Default prefers dual-hop when available.
+	var choices []string
+	var preferred string
 	if hasRelay {
 		outbounds = append(outbounds, vlessOutbound("secondary", e.SecondaryHost, e.SecondaryPort, e.UUID, e.SecondarySNI, e.SecondaryPBK, e.SecondarySID, ""))
-		final = "secondary"
 	}
 	if hasCore {
-		detour := ""
-		tag := "core"
 		if hasRelay {
-			// second hop: dial core through established relay (commercial dual-hop pattern)
-			detour = "secondary"
-			tag = "core-via-secondary"
-			outbounds = append(outbounds, vlessOutbound(tag, e.CoreHost, e.CorePort, e.UUID, e.CoreSNI, e.CorePBK, e.CoreSID, detour))
-			// also plain core for home ISP without WL
+			outbounds = append(outbounds, vlessOutbound("core-via-secondary", e.CoreHost, e.CorePort, e.UUID, e.CoreSNI, e.CorePBK, e.CoreSID, "secondary"))
 			outbounds = append(outbounds, vlessOutbound("core", e.CoreHost, e.CorePort, e.UUID, e.CoreSNI, e.CorePBK, e.CoreSID, ""))
-			final = tag
+			choices = []string{"core-via-secondary", "secondary", "core"}
+			preferred = "core-via-secondary"
 		} else {
 			outbounds = append(outbounds, vlessOutbound("core", e.CoreHost, e.CorePort, e.UUID, e.CoreSNI, e.CorePBK, e.CoreSID, ""))
-			final = "core"
+			choices = []string{"core"}
+			preferred = "core"
 		}
+	} else if hasRelay {
+		choices = []string{"secondary"}
+		preferred = "secondary"
+	}
+
+	final := "direct"
+	if len(choices) > 0 {
+		// urltest among proxy paths (excludes direct) for optional "auto"
+		autoMembers := append([]string{}, choices...)
+		outbounds = append(outbounds, map[string]any{
+			"type": "urltest", "tag": "auto",
+			"outbounds": autoMembers,
+			"url":       "https://www.gstatic.com/generate_204",
+			"interval":  "5m",
+		})
+		sel := append([]string{"auto"}, choices...)
+		sel = append(sel, "direct")
+		outbounds = append(outbounds, map[string]any{
+			"type": "selector", "tag": "proxy",
+			"outbounds": sel,
+			"default":   preferred, // manual default path; user may switch to auto/others
+		})
+		final = "proxy"
 	}
 
 	cfg := map[string]any{

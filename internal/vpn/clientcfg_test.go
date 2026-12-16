@@ -62,3 +62,35 @@ func TestShadowrocketRoutingHasGEOIP(t *testing.T) {
 		t.Fatal("keyword")
 	}
 }
+
+
+func TestSingBoxClientJSON_Selector(t *testing.T) {
+	e := ClientEndpoints{
+		Name: "t", UUID: "00000000-0000-0000-0000-000000000001",
+		CoreHost: "1.2.3.4", CorePort: 443, CoreSNI: "api.vk.me",
+		CorePBK: "testpbk", CoreSID: "abcd",
+		SecondaryHost: "5.6.7.8", SecondaryPort: 443, SecondarySNI: "api.vk.me",
+		SecondaryPBK: "secpbk", SecondarySID: "ef01",
+	}
+	b, err := SingBoxClientJSON(e)
+	if err != nil {
+		t.Fatal(err)
+	}
+	s := string(b)
+	for _, need := range []string{
+		`"type": "selector"`, `"tag": "proxy"`, `"type": "urltest"`, `"tag": "auto"`,
+		"core-via-secondary", `"final": "proxy"`,
+	} {
+		if !strings.Contains(s, need) {
+			t.Fatalf("missing %q", need)
+		}
+	}
+	var m map[string]any
+	if err := json.Unmarshal(b, &m); err != nil {
+		t.Fatal(err)
+	}
+	route, _ := m["route"].(map[string]any)
+	if route["final"] != "proxy" {
+		t.Fatalf("final=%v", route["final"])
+	}
+}
