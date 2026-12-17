@@ -338,6 +338,10 @@ func agentTick(client *http.Client, coreBase, token string, applied *int, lastDo
 	if out, err := exec.Command("systemctl", "is-active", "sing-box").Output(); err == nil {
 		sbOK = strings.TrimSpace(string(out)) == "active"
 	}
+	sbVer := ""
+	if vout, err := exec.Command("sing-box", "version").CombinedOutput(); err == nil {
+		sbVer = extractSingBoxVer(string(vout))
+	}
 	// Uplink health: tunnel-only — SP then PS from this peer's material slot.
 	// Corrupt material → uplink down (do not probe legacy slot 0).
 	upOK := false
@@ -369,7 +373,7 @@ func agentTick(client *http.Client, coreBase, token string, applied *int, lastDo
 	users := scrapeLocalUserTraffic()
 	body, _ := json.Marshal(HeartbeatIn{
 		PublicIP: ip, PBK: pub, SID: sid, SNI: sni,
-		Version: version.Release, SingBoxOK: sbOK, UplinkOK: upOK, ConfigVer: *applied,
+		Version: version.Release, SingBoxOK: sbOK, SingBoxVer: sbVer, UplinkOK: upOK, ConfigVer: *applied,
 		UplinkRTTMs: faceRTT, EgressRxBps: rxBps, EgressTxBps: txBps,
 		UserTraffic: users,
 		CPUPercent:  cpu, MemUsedMB: memU, MemTotalMB: memT, Load1: load1,
@@ -550,9 +554,13 @@ func applyHostname(hn string) error {
 func reportCmdDone(client *http.Client, coreBase, token, cmd string, ok bool, log, ip, pub, sid, sni string, sbOK bool, applied int, cpu float64, memU, memT int64, load1 float64) error {
 	upOK, upRTT := probePrimaryUplink(coreBase)
 	rxBps, txBps := agentEgressRates()
+	sbVer := ""
+	if vout, err := exec.Command("sing-box", "version").CombinedOutput(); err == nil {
+		sbVer = extractSingBoxVer(string(vout))
+	}
 	body, _ := json.Marshal(HeartbeatIn{
 		PublicIP: ip, PBK: pub, SID: sid, SNI: sni,
-		Version: version.Release, SingBoxOK: sbOK, UplinkOK: upOK, ConfigVer: applied,
+		Version: version.Release, SingBoxOK: sbOK, SingBoxVer: sbVer, UplinkOK: upOK, ConfigVer: applied,
 		UplinkRTTMs: upRTT, EgressRxBps: rxBps, EgressTxBps: txBps,
 		CPUPercent: cpu, MemUsedMB: memU, MemTotalMB: memT, Load1: load1,
 		CmdDone: cmd, CmdOK: ok, CmdLog: log,
@@ -764,11 +772,14 @@ func secondaryInstallSingBox() (bool, string) {
 			log.WriteString("active=" + strings.TrimSpace(string(active)) + "\n")
 			ok := strings.TrimSpace(string(active)) == "active"
 			if ok {
-				if err := integrity.WriteManifest(); err != nil {
-					log.WriteString("integrity manifest: " + err.Error() + "\n")
+				if err := integrity.UpdateFileHashes([]string{"/usr/local/bin/sing-box"}); err != nil {
+					log.WriteString("integrity sing-box hash: " + err.Error() + "\n")
 				} else {
-					log.WriteString("integrity manifest updated\n")
+					log.WriteString("integrity sing-box hash updated\n")
 				}
+				log.WriteString("result=ok\n")
+			} else {
+				log.WriteString("result=fail\n")
 			}
 			_ = sbpin.MarkDone(ok, log.String())
 			return
@@ -794,11 +805,14 @@ func secondaryInstallSingBox() (bool, string) {
 		log.WriteString("active=" + strings.TrimSpace(string(active)) + "\n")
 		ok := strings.TrimSpace(string(active)) == "active"
 		if ok {
-			if err := integrity.WriteManifest(); err != nil {
-				log.WriteString("integrity manifest: " + err.Error() + "\n")
+			if err := integrity.UpdateFileHashes([]string{"/usr/local/bin/sing-box"}); err != nil {
+				log.WriteString("integrity sing-box hash: " + err.Error() + "\n")
 			} else {
-				log.WriteString("integrity manifest updated\n")
+				log.WriteString("integrity sing-box hash updated\n")
 			}
+			log.WriteString("result=ok\n")
+		} else {
+			log.WriteString("result=fail\n")
 		}
 		_ = sbpin.MarkDone(ok, log.String())
 	}()

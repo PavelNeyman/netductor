@@ -41,6 +41,7 @@ type Device struct {
 	SNI           string         `json:"sni"`
 	Version       string         `json:"version"`
 	SingBoxOK     bool           `json:"singbox_ok"`
+	SingBoxVer    string         `json:"singbox_ver,omitempty"`
 	UplinkOK      bool           `json:"uplink_ok"`
 	UplinkRTTMs   float64        `json:"uplink_rtt_ms,omitempty"` // T2: S→P :443 dial RTT
 	EgressRxBps   float64        `json:"egress_rx_bps,omitempty"` // T2: default-route iface rate
@@ -327,6 +328,7 @@ type HeartbeatIn struct {
 	SNI           string         `json:"sni"`
 	Version       string         `json:"version"`
 	SingBoxOK     bool           `json:"singbox_ok"`
+	SingBoxVer    string         `json:"singbox_ver,omitempty"`
 	UplinkOK      bool           `json:"uplink_ok"`
 	UplinkRTTMs   float64        `json:"uplink_rtt_ms,omitempty"`
 	EgressRxBps   float64        `json:"egress_rx_bps,omitempty"`
@@ -383,6 +385,7 @@ func HeartbeatWithTLSIdentity(token string, in HeartbeatIn, tlsSerial string) (*
 		}
 		r.Devices[i].Version = in.Version
 		r.Devices[i].SingBoxOK = in.SingBoxOK
+		r.Devices[i].SingBoxVer = in.SingBoxVer
 		r.Devices[i].UplinkOK = in.UplinkOK
 		r.Devices[i].UplinkRTTMs = in.UplinkRTTMs
 		r.Devices[i].EgressRxBps = in.EgressRxBps

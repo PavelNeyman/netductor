@@ -437,7 +437,7 @@ func parseNodesList() []nodeRow {
 			continue
 		}
 		// primary on this host
-		if rows[i].Role == "primary" || rows[i].Role == "core" {
+		if rows[i].Role == "primary" || rows[i].Role == "core" || rows[i].Role == "control" {
 			if b, err := os.ReadFile("/etc/netductor/VERSION"); err == nil {
 				rows[i].Version = strings.TrimSpace(string(b))
 			}

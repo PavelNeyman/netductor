@@ -341,7 +341,7 @@ func runSecondary(args []string) {
 			if d.Version != "" {
 				fmt.Println("version:", d.Version)
 			}
-			fmt.Println("sb=", d.SingBoxOK, "cpu=", d.CPUPercent, "mem=", d.MemUsedMB, "/", d.MemTotalMB, "load=", d.Load1)
+			fmt.Printf("sb_ok=%v sb_ver=%s cpu=%g mem_used=%d mem_total=%d load=%g\n", d.SingBoxOK, d.SingBoxVer, d.CPUPercent, d.MemUsedMB, d.MemTotalMB, d.Load1)
 			if len(d.PendingCmds) > 0 {
 				fmt.Println("pending:", d.PendingCmds)
 			}

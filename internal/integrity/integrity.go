@@ -167,6 +167,38 @@ func WriteManifest() error {
 	return statefile.SaveJSON(manifestPath(), m)
 }
 
+
+// UpdateFileHashes refreshes only the given paths in the existing manifest (or
+// bootstraps a full WriteManifest if none exists). SSH key baseline is unchanged.
+// Use after intentional component binary updates (sing-box pin, blocky, …).
+func UpdateFileHashes(paths []string) error {
+	if len(paths) == 0 {
+		return nil
+	}
+	var m Manifest
+	err := statefile.LoadJSON(manifestPath(), &m)
+	if statefile.IsNotExist(err) {
+		return WriteManifest()
+	}
+	if err != nil {
+		return err
+	}
+	if m.Files == nil {
+		m.Files = map[string]string{}
+	}
+	for _, p := range paths {
+		p = filepath.Clean(p)
+		sum, err := fileSHA256(p)
+		if err != nil {
+			m.Files[p] = "MISSING"
+			continue
+		}
+		m.Files[p] = sum
+	}
+	m.Created = time.Now().UTC().Format(time.RFC3339)
+	return statefile.SaveJSON(manifestPath(), m)
+}
+
 // Check compares live state to manifest.
 func Check() Drift {
 	d := Drift{OK: true}

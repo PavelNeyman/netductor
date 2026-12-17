@@ -175,7 +175,7 @@ func loadNodeCard(id string) nodeCard {
 	isRelay := displayRole(c.Role) == "egress" || strings.HasPrefix(id, "secondary-") || strings.HasPrefix(id, "relay-")
 	if isRelay {
 		detail := runND("secondary", "device", id)
-		sbOK := ""
+		sbOK, sbVer := "", ""
 		for _, dl := range strings.Split(detail, "\n") {
 			dl = strings.TrimSpace(dl)
 			if strings.HasPrefix(dl, "status:") {
@@ -184,29 +184,37 @@ func loadNodeCard(id string) nodeCard {
 			if strings.HasPrefix(dl, "version:") {
 				c.Version = strings.TrimSpace(strings.TrimPrefix(dl, "version:"))
 			}
-			if strings.HasPrefix(dl, "sb=") {
-				fields := strings.Fields(dl)
-				for i, f := range fields {
-					switch f {
-					case "sb=":
-						if i+1 < len(fields) {
-							sbOK = fields[i+1]
-						}
-					case "cpu=":
-						if i+1 < len(fields) {
-							_, _ = fmt.Sscanf(fields[i+1], "%f", &c.CPU)
-						}
-					case "mem=":
-						if i+1 < len(fields) {
-							_, _ = fmt.Sscanf(fields[i+1], "%d", &c.MemUsed)
-						}
-					case "load=":
-						if i+1 < len(fields) {
-							_, _ = fmt.Sscanf(fields[i+1], "%f", &c.Load)
-						}
+			// Machine line: sb_ok=true sb_ver=1.14.9 cpu=… mem_used=… mem_total=… load=…
+			// Legacy: sb= true cpu= … mem= … / … load= …
+			if strings.HasPrefix(dl, "sb_ok=") || strings.HasPrefix(dl, "sb=") {
+				for _, tok := range strings.Fields(dl) {
+					kv := strings.SplitN(tok, "=", 2)
+					if len(kv) != 2 {
+						continue
 					}
-					if f == "/" && i+1 < len(fields) {
-						_, _ = fmt.Sscanf(fields[i+1], "%d", &c.MemTotal)
+					k, v := kv[0], kv[1]
+					switch k {
+					case "sb_ok", "sb":
+						sbOK = v
+					case "sb_ver":
+						sbVer = v
+					case "cpu":
+						_, _ = fmt.Sscanf(v, "%f", &c.CPU)
+					case "mem_used", "mem":
+						_, _ = fmt.Sscanf(v, "%d", &c.MemUsed)
+					case "mem_total":
+						_, _ = fmt.Sscanf(v, "%d", &c.MemTotal)
+					case "load":
+						_, _ = fmt.Sscanf(v, "%f", &c.Load)
+					}
+				}
+				// legacy "mem= 100 / 200" tokens without keys after Fields
+				if c.MemTotal == 0 && strings.Contains(dl, " / ") {
+					fields := strings.Fields(dl)
+					for i, f := range fields {
+						if f == "/" && i+1 < len(fields) {
+							_, _ = fmt.Sscanf(fields[i+1], "%d", &c.MemTotal)
+						}
 					}
 				}
 			}
@@ -227,6 +235,9 @@ func loadNodeCard(id string) nodeCard {
 			stSB = "🟢 active"
 		case "false", "0":
 			stSB = "🔴 inactive"
+		}
+		if sbVer != "" {
+			stSB = stSB + " · " + sbVer
 		}
 		c.Lines = append(c.Lines,
 			"<table bordered striped>",
@@ -273,6 +284,13 @@ func loadNodeCard(id string) nodeCard {
 			st = "🟢 active"
 		} else {
 			st = "🔴 " + st
+		}
+		if u == "sing-box" {
+			if vout, err := exec.Command("sing-box", "version").CombinedOutput(); err == nil {
+				if ver := extractPrimarySingBoxVer(string(vout)); ver != "" {
+					st = st + " · " + ver
+				}
+			}
 		}
 		sb.WriteString("<tr><td>" + esc(u) + "</td><td>" + esc(st) + "</td></tr>" + string([]byte{10}))
 	}
@@ -398,7 +416,7 @@ func installSingBoxPin(id string) string {
 	go func() {
 		defer primarySingBoxInstallBusy.Store(false)
 		out := runPrimarySingBoxPinInstall()
-		ok := strings.Contains(out, "active=active") && !strings.Contains(out, "check failed") && !strings.Contains(out, "install error") && !strings.Contains(out, "restart error")
+		ok := strings.Contains(out, "result=ok")
 		_ = sbpin.MarkDone(ok, out)
 		deliverPrimarySingBoxJournal()
 	}()
@@ -448,11 +466,13 @@ func runPrimarySingBoxPinInstall() string {
 	if ctx.Err() == context.DeadlineExceeded {
 		b.Write(out)
 		b.WriteString("\ninstall error: timeout (18m)\n")
+		b.WriteString("result=fail\n")
 		return b.String()
 	}
 	b.Write(out)
 	if err != nil {
 		b.WriteString("\ninstall error: " + err.Error())
+		b.WriteString("result=fail\n")
 		return b.String()
 	}
 	if _, err := os.Stat(bin + ".prev"); err == nil {
@@ -475,6 +495,7 @@ func runPrimarySingBoxPinInstall() string {
 			_ = os.WriteFile(bin, pb, 0o755)
 			b.WriteString("restored prev (no restart of bad binary)\n")
 		}
+		b.WriteString("result=fail\n")
 		return b.String()
 	}
 
@@ -485,6 +506,9 @@ func runPrimarySingBoxPinInstall() string {
 		b.WriteString("active=" + strings.TrimSpace(string(active)) + "\n")
 		if strings.TrimSpace(string(active)) == "active" {
 			acceptIntegrityAfterPin(&b)
+			b.WriteString("result=ok\n")
+		} else {
+			b.WriteString("result=fail\n")
 		}
 		return b.String()
 	}
@@ -526,14 +550,15 @@ func extractPrimarySingBoxVer(versionOutput string) string {
 
 // acceptIntegrityAfterPin refreshes file hash manifest after intentional sing-box pin.
 func acceptIntegrityAfterPin(log *strings.Builder) {
-	if err := integrity.WriteManifest(); err != nil {
+	// Only sing-box hash — other component drifts stay visible until explicit accept.
+	if err := integrity.UpdateFileHashes([]string{"/usr/local/bin/sing-box"}); err != nil {
 		if log != nil {
-			log.WriteString("integrity manifest: " + err.Error() + "\n")
+			log.WriteString("integrity sing-box hash: " + err.Error() + "\n")
 		}
 		return
 	}
 	if log != nil {
-		log.WriteString("integrity manifest updated\n")
+		log.WriteString("integrity sing-box hash updated\n")
 	}
 }
 
