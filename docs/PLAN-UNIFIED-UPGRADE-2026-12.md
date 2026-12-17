@@ -204,9 +204,95 @@ netductor stack apply   vX.Y.Z   # = prepare + commit under strict policy (one s
 
 These ship with the next ND release; this plan builds **on** them for fleet orchestration.
 
+See **§8** for a full pin/review backlog matrix (TIP vs PLAN vs OUT).
+
 ---
 
-## 8. Suggested implementation order
+
+## 8. Pin + review backlog (from chat) — map onto this concept
+
+Items below came from the **sing-box pin / integrity / TG / review** thread. Each is either already on **main tip** (unreleased), absorbed by prepare→install, or still open.
+
+### 8.1 Status legend
+
+| Tag | Meaning |
+|-----|---------|
+| **TIP** | Code on main (`97c9f04` / `986e0dd` …), not necessarily on host until next ND release |
+| **PLAN** | Not coded; belongs in phases A–E above |
+| **DONE-HOST** | Already executed on prod (e.g. pin 1.14.9 live) but automation still incomplete |
+| **OUT** | Explicitly not part of this train |
+
+### 8.2 Pin / sing-box
+
+| Item | Status | How it fits prepare→install |
+|------|--------|------------------------------|
+| Server pin **1.14.9** + SHA map in code | TIP + **DONE-HOST** (P and S upgraded via TG 📦) | Release meta remains source of truth; **Phase D** stages tarball in prepare and installs on diff |
+| Binary-only install (no config rewrite on pin) | TIP / existing | Keep on commit pin-step; config migration stays in generators at ND build time |
+| TG 📦 + confirm + `install:singbox` journal | TIP | Becomes **repair/force**; happy path = fleet prepare→install pin plane |
+| Primary/secondary pin order (P then S) | DONE-HOST manual | Same order inside **install**: control ND → egress ND → pins per node (or pin immediately after that node’s ND binary) |
+| `result=ok` / `result=fail` for MarkDone (review M2) | TIP | Keep for repair path; fleet commit uses job state Ready/Failed instead of log scraping |
+| Residual sing-box **config** deprecations on server (route `default_domain_resolver`, etc.) | **PLAN** (verify) | Not a pin-binary issue. Before/with Phase D: audit generated server JSON against 1.14 migration docs; fix generators so `check` is clean after pin-in-train |
+| Client JSON 1.13/1.14 migration (legacy sniff, independent_cache, selector, clash_api localhost) | TIP | Out of host train; stays in subscription/export path |
+| Jump to 1.14 without canary | Rejected as default | Train still allows `--skip-pins` / control-only for ND-first canary |
+
+### 8.3 Integrity (review M1 + operator pain)
+
+| Item | Status | How it fits |
+|------|--------|-------------|
+| Full manifest only via `stack apply` same-version | Pain | **Superseded**: no longer the happy path to clear sing-box drift |
+| Narrow hash after pin (`UpdateFileHashes`) | TIP | **Default** after every successful pin step in commit |
+| `integrity accept` / `accept-paths` CLI | TIP | Manual escape; accept-paths used by automation; full accept for deliberate baseline |
+| Pin must not baseline unrelated drifts (M1) | TIP | Codified: pin → only `/usr/local/bin/sing-box`; full snapshot optional end-of-train |
+| Auto-heal ignores sing-box (by design) | Keep | Avoids masking VPN binary changes; train updates hash explicitly |
+
+### 8.4 TG / roles / egress status (review L1–L5)
+
+| Item | Status | How it fits |
+|------|--------|-------------|
+| displayRole **control / egress** | TIP | Labels only; on-disk role file may stay primary\|secondary dual-write until separate ADR |
+| Widget LAB Primary/Sec → Control/Egress | TIP | Same |
+| Egress card sing-box active + **version** (`sb_ver`) | TIP | Needs next ND on control + agent heartbeat field on S; train does not replace this UX |
+| Control card sing-box version in services table | TIP | Same |
+| Nodes list version for `role=control` | TIP | Same |
+| Machine-readable `sb_ok=` / `sb_ver=` device line | TIP | Prefer this over brittle `sb= true` forever |
+| On-disk `/etc/netductor/role` still primary\|secondary | **PLAN** (optional later) | Not required for upgrade train; dual-read remains |
+
+### 8.5 Fleet upgrade policy (discussion → this plan)
+
+| Item | Status | Phase |
+|------|--------|-------|
+| Auto-queue secondary after primary apply | **PLAN** | C (via prepare barrier + commit, **not** old desired_release) |
+| Strict online check before changing binaries | **PLAN** | A/B preflight |
+| Prepare download everywhere, then install | **PLAN** | A–B core |
+| One TG button, two visible steps | **PLAN** | C + E UX |
+| `--skip-pins` / control-only canary | **PLAN** | B–D flags |
+| Pins version-diff inside apply | **PLAN** | D |
+| Reintroduce heartbeat `desired_release` self-update | **OUT** | Forbidden |
+
+### 8.6 Review items explicitly not blocking this train
+
+| Item | Note |
+|------|------|
+| HTML/JS Telegram widgets | Still off / restricted upstream; not upgrade-path |
+| Subscription URL brute-force beyond token+rate limit | Separate security backlog |
+| Uplink-AB / channel incidents | Separate networking backlog |
+| Edge enroll / UFW edge-plane | Separate edge backlog |
+| F2 crash-safe Apply journal (older debt) | Overlaps stack recovery; coordinate with Phase B atomicity, do not block ready.json design |
+
+### 8.7 Definition of done (pin ∩ train)
+
+Fleet prepare→install for tag vX is done when:
+
+1. Strict prepare: all targets Ready (ND assets + optional pin tarballs staged, SHA ok).  
+2. Install: control then egress on vX; each node’s sing-box live matches pin **or** `--skip-pins`.  
+3. Integrity: sing-box hash updated on each node that changed the binary; no reliance on dummy same-version apply.  
+4. TG repair 📦 still works offline from the train.  
+5. Control-only path unchanged for emergency.
+
+---
+
+## 9. Suggested implementation order
+## 9. Suggested implementation order
 
 **A → B → C → D → E**.  
 Do not enable default strict multi-node apply until A+B are tested on the real P+S pair.  
