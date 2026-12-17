@@ -10,6 +10,7 @@ import (
 	"sync/atomic"
 
 	"github.com/PavelNeyman/netductor/internal/edge"
+	"github.com/PavelNeyman/netductor/internal/integrity"
 	"github.com/PavelNeyman/netductor/internal/notify"
 	"github.com/PavelNeyman/netductor/internal/sbpin"
 	ndver "github.com/PavelNeyman/netductor/internal/version"
@@ -171,9 +172,10 @@ func loadNodeCard(id string) nodeCard {
 	if c.Role == "" {
 		c.Role = nodeRole(id)
 	}
-	isRelay := displayRole(c.Role) == "secondary" || strings.HasPrefix(id, "secondary-") || strings.HasPrefix(id, "relay-")
+	isRelay := displayRole(c.Role) == "egress" || strings.HasPrefix(id, "secondary-") || strings.HasPrefix(id, "relay-")
 	if isRelay {
 		detail := runND("secondary", "device", id)
+		sbOK := ""
 		for _, dl := range strings.Split(detail, "\n") {
 			dl = strings.TrimSpace(dl)
 			if strings.HasPrefix(dl, "status:") {
@@ -182,8 +184,32 @@ func loadNodeCard(id string) nodeCard {
 			if strings.HasPrefix(dl, "version:") {
 				c.Version = strings.TrimSpace(strings.TrimPrefix(dl, "version:"))
 			}
-			var sb string
-			_, _ = fmt.Sscanf(dl, "sb= %s cpu= %f mem= %d / %d load= %f", &sb, &c.CPU, &c.MemUsed, &c.MemTotal, &c.Load)
+			if strings.HasPrefix(dl, "sb=") {
+				fields := strings.Fields(dl)
+				for i, f := range fields {
+					switch f {
+					case "sb=":
+						if i+1 < len(fields) {
+							sbOK = fields[i+1]
+						}
+					case "cpu=":
+						if i+1 < len(fields) {
+							_, _ = fmt.Sscanf(fields[i+1], "%f", &c.CPU)
+						}
+					case "mem=":
+						if i+1 < len(fields) {
+							_, _ = fmt.Sscanf(fields[i+1], "%d", &c.MemUsed)
+						}
+					case "load=":
+						if i+1 < len(fields) {
+							_, _ = fmt.Sscanf(fields[i+1], "%f", &c.Load)
+						}
+					}
+					if f == "/" && i+1 < len(fields) {
+						_, _ = fmt.Sscanf(fields[i+1], "%d", &c.MemTotal)
+					}
+				}
+			}
 			if strings.HasPrefix(dl, "pending:") {
 				c.Lines = append(c.Lines, "⏳ <code>"+esc(dl)+"</code>")
 			}
@@ -194,6 +220,20 @@ func loadNodeCard(id string) nodeCard {
 		if c.Status == "" {
 			c.Status = "online"
 		}
+		// sing-box / agent plane (from heartbeat singbox_ok)
+		stSB := "🔴 unknown"
+		switch strings.ToLower(sbOK) {
+		case "true", "1", "active":
+			stSB = "🟢 active"
+		case "false", "0":
+			stSB = "🔴 inactive"
+		}
+		c.Lines = append(c.Lines,
+			"<table bordered striped>",
+			"<tr><th>service</th><th>state</th></tr>",
+			"<tr><td>sing-box</td><td>"+esc(stSB)+"</td></tr>",
+			"</table>",
+		)
 		return c
 	}
 	for _, d := range edge.ListDevices() {
@@ -280,7 +320,7 @@ func formatCmdQueuedHTML(kind, nodeID, raw string) string {
 
 func enqueueNodeCmd(id, cmd string) string {
 	role := nodeRole(id)
-	isRelay := role == "secondary" || strings.HasPrefix(id, "secondary-")
+	isRelay := role == "secondary" || role == "egress" || strings.HasPrefix(id, "secondary-")
 	if !isRelay {
 		return runND("nodes", "local-cmd", cmd)
 	}
@@ -296,7 +336,7 @@ func formatJournalHTML(id string) string {
 	nl := string([]byte{10})
 	role := nodeRole(id)
 	var out string
-	if role == "secondary" || strings.HasPrefix(id, "secondary-") {
+	if role == "secondary" || role == "egress" || strings.HasPrefix(id, "secondary-") {
 		out = runND("secondary", "cmd", id, "metrics") // soft; journal via secondary agent later
 		out = "secondary journal: use Metrics / last_cmd for now\n" + out
 	} else {
@@ -311,7 +351,7 @@ func formatJournalHTML(id string) string {
 
 func restartSingBox(id string) string {
 	role := nodeRole(id)
-	if role == "secondary" || strings.HasPrefix(id, "secondary-") {
+	if role == "secondary" || role == "egress" || strings.HasPrefix(id, "secondary-") {
 		return runND("secondary", "cmd", id, "restart:sing-box")
 	}
 	b, err := exec.Command("systemctl", "restart", "sing-box").CombinedOutput()
@@ -323,7 +363,7 @@ func restartSingBox(id string) string {
 
 func installSingBoxPin(id string) string {
 	role := nodeRole(id)
-	if role == "secondary" || strings.HasPrefix(id, "secondary-") {
+	if role == "secondary" || role == "egress" || strings.HasPrefix(id, "secondary-") {
 		out := runND("secondary", "cmd", id, "install:singbox")
 		var b strings.Builder
 		b.WriteString("queued install:singbox (binary-only pin)\n")
@@ -443,6 +483,9 @@ func runPrimarySingBoxPinInstall() string {
 		b.WriteString("after=" + afterVer + "\n")
 		active, _ := exec.Command("systemctl", "is-active", "sing-box").CombinedOutput()
 		b.WriteString("active=" + strings.TrimSpace(string(active)) + "\n")
+		if strings.TrimSpace(string(active)) == "active" {
+			acceptIntegrityAfterPin(&b)
+		}
 		return b.String()
 	}
 
@@ -463,6 +506,9 @@ func runPrimarySingBoxPinInstall() string {
 	b.Write(ver)
 	active, _ := exec.Command("systemctl", "is-active", "sing-box").CombinedOutput()
 	b.WriteString("active=" + strings.TrimSpace(string(active)) + "\n")
+	if strings.TrimSpace(string(active)) == "active" {
+		acceptIntegrityAfterPin(&b)
+	}
 	return b.String()
 }
 
@@ -477,6 +523,20 @@ func extractPrimarySingBoxVer(versionOutput string) string {
 	}
 	return ""
 }
+
+// acceptIntegrityAfterPin refreshes file hash manifest after intentional sing-box pin.
+func acceptIntegrityAfterPin(log *strings.Builder) {
+	if err := integrity.WriteManifest(); err != nil {
+		if log != nil {
+			log.WriteString("integrity manifest: " + err.Error() + "\n")
+		}
+		return
+	}
+	if log != nil {
+		log.WriteString("integrity manifest updated\n")
+	}
+}
+
 
 func tgEscapePre(s string) string {
 	s = strings.ReplaceAll(s, "&", "&amp;")

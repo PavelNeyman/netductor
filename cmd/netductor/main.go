@@ -46,6 +46,8 @@ func main() {
 		runHostAudit(os.Args[2:])
 	case "vps-check", "vpscheck":
 		runVPSCheck(os.Args[2:])
+	case "integrity":
+		runIntegrity(os.Args[2:])
 	case "host-baseline":
 		runHostBaseline(os.Args[2:])
 	case "servicenet", "service-net":

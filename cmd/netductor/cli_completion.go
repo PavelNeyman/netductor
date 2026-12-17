@@ -25,7 +25,7 @@ func runCompletion(args []string) {
 func topLevelCmds() string {
 	return strings.Join([]string{
 		"install", "serve", "firewall", "host-audit", "hoster-audit", "vps-check", "vpscheck",
-		"host-baseline", "cleanup", "cleanup-legacy", "tg-alerts", "servicenet", "service-net",
+		"integrity", "host-baseline", "cleanup", "cleanup-legacy", "tg-alerts", "servicenet", "service-net",
 		"doctor", "status", "vpn", "services", "policy", "logs", "channel", "channels",
 		"secondary", "inventory", "svc-paths", "api-public", "edge", "mtls", "nvr",
 		"stack", "redirect-serve", "import-redirect", "domain", "fleet", "backup", "restore",
@@ -61,6 +61,7 @@ _netductor() {
     edge) COMPREPLY=( $(compgen -W "list status enroll policy" -- "$cur") ) ;;
     firewall) COMPREPLY=( $(compgen -W "status apply" -- "$cur") ) ;;
     git) COMPREPLY=( $(compgen -W "status sync ship mirror" -- "$cur") ) ;;
+    integrity) COMPREPLY=( $(compgen -W "status accept" -- "$cur") ) ;;
     host-baseline) COMPREPLY=( $(compgen -W "apply status repair" -- "$cur") ) ;;
     completion) COMPREPLY=( $(compgen -W "bash zsh" -- "$cur") ) ;;
   esac
@@ -90,6 +91,7 @@ _netductor() {
     edge) _values 'edge' list status enroll policy ;;
     firewall) _values 'firewall' status apply ;;
     git) _values 'git' status sync ship mirror ;;
+    integrity) _values 'integrity' status accept ;;
     host-baseline) _values 'host-baseline' apply status repair ;;
     completion) _values 'shell' bash zsh ;;
   esac

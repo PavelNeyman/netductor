@@ -762,7 +762,15 @@ func secondaryInstallSingBox() (bool, string) {
 			log.WriteString("after=" + afterVer + "\n")
 			active, _ := exec.Command("systemctl", "is-active", "sing-box").CombinedOutput()
 			log.WriteString("active=" + strings.TrimSpace(string(active)) + "\n")
-			_ = sbpin.MarkDone(strings.TrimSpace(string(active)) == "active", log.String())
+			ok := strings.TrimSpace(string(active)) == "active"
+			if ok {
+				if err := integrity.WriteManifest(); err != nil {
+					log.WriteString("integrity manifest: " + err.Error() + "\n")
+				} else {
+					log.WriteString("integrity manifest updated\n")
+				}
+			}
+			_ = sbpin.MarkDone(ok, log.String())
 			return
 		}
 
@@ -784,7 +792,15 @@ func secondaryInstallSingBox() (bool, string) {
 		log.Write(verOut)
 		active, _ := exec.Command("systemctl", "is-active", "sing-box").CombinedOutput()
 		log.WriteString("active=" + strings.TrimSpace(string(active)) + "\n")
-		_ = sbpin.MarkDone(strings.TrimSpace(string(active)) == "active", log.String())
+		ok := strings.TrimSpace(string(active)) == "active"
+		if ok {
+			if err := integrity.WriteManifest(); err != nil {
+				log.WriteString("integrity manifest: " + err.Error() + "\n")
+			} else {
+				log.WriteString("integrity manifest updated\n")
+			}
+		}
+		_ = sbpin.MarkDone(ok, log.String())
 	}()
 
 	return true, "started background install:singbox (binary-only); final result via journal on next heartbeat / TG alert"

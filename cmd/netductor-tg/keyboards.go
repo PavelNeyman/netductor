@@ -687,11 +687,12 @@ func usersListKeyboard() map[string]any {
 }
 
 func displayRole(role string) string {
+	// Canonical UI: control | egress (legacy primary|secondary|core|relay still accepted).
 	switch strings.ToLower(strings.TrimSpace(role)) {
-	case "", "core":
-		return "primary"
-	case "relay":
-		return "secondary"
+	case "", "core", "primary", "control":
+		return "control"
+	case "relay", "secondary", "egress":
+		return "egress"
 	default:
 		return strings.ToLower(strings.TrimSpace(role))
 	}
