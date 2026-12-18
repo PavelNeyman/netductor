@@ -139,6 +139,8 @@ netductor stack apply   vX.Y.Z   # = prepare + commit under strict policy (one s
 
 ### Phase A — Contract & state (no behavior change to default apply yet)
 
+**Partial (2026-12-18):** `stack prepare` / `prepare-status`, `ready.json` under `stage/<tag>/`, agent `prepare:vX`, strict online before queue. Commit/install still Phase B.
+
 1. Document ready.json schema + stage paths (`/var/lib/netductor/stage/<tag>/`).  
 2. Agent: accept `prepare:vX`, download node+agent assets, verify sums, write ready.  
 3. Primary: stage local assets the same way.  

@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"os"
 	"strings"
+	"time"
 
 	"github.com/PavelNeyman/netductor/internal/stack"
 )
@@ -16,6 +17,8 @@ func runStack(args []string) {
 
   netductor stack status [--json]
   netductor stack preflight [vX.Y.Z]
+  netductor stack prepare [vX.Y.Z] [--wait]   # Phase A: stage+SHA, queue prepare on egress
+  netductor stack prepare-status [vX.Y.Z] [--json]
   netductor stack apply [vX.Y.Z] [--dry-run] [--chain]
   netductor stack schedule [vX.Y.Z]
   netductor stack rollback | heal | promote
@@ -41,6 +44,52 @@ func runStack(args []string) {
 		pf := stack.Preflight(tag)
 		fmt.Print(stack.FormatPreflight(pf))
 		if !pf.OK {
+			os.Exit(1)
+		}
+		return
+	case "prepare":
+		tag := ""
+		wait := false
+		for _, a := range args[1:] {
+			if a == "--wait" {
+				wait = true
+				continue
+			}
+			if !strings.HasPrefix(a, "-") && tag == "" {
+				tag = a
+			}
+		}
+		if tag == "" {
+			fmt.Fprintln(os.Stderr, "usage: netductor stack prepare vX.Y.Z [--wait]")
+			os.Exit(2)
+		}
+		rep, err := stack.PrepareFleetStrict(tag)
+		enc := json.NewEncoder(os.Stdout)
+		enc.SetIndent("", "  ")
+		_ = enc.Encode(rep)
+		if err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			os.Exit(1)
+		}
+		if wait {
+			wrep, werr := stack.WaitPrepareEgress(tag, 15*time.Minute)
+			_ = enc.Encode(wrep)
+			if werr != nil {
+				fmt.Fprintln(os.Stderr, werr)
+				os.Exit(1)
+			}
+		}
+		return
+	case "prepare-status":
+		tag := ""
+		if len(args) > 1 {
+			tag = args[1]
+		}
+		rep := stack.CollectPrepareStatus(tag)
+		enc := json.NewEncoder(os.Stdout)
+		enc.SetIndent("", "  ")
+		_ = enc.Encode(rep)
+		if !rep.OK {
 			os.Exit(1)
 		}
 		return

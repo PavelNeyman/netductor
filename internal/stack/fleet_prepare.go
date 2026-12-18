@@ -1,0 +1,344 @@
+package stack
+
+import (
+	"encoding/json"
+	"fmt"
+	"os"
+	"path/filepath"
+	"strings"
+	"time"
+
+	"github.com/PavelNeyman/netductor/internal/paths"
+	"github.com/PavelNeyman/netductor/internal/secondary"
+	ndupdate "github.com/PavelNeyman/netductor/internal/update"
+)
+
+// Fleet prepare (Phase A): download+verify into stage dirs; never replace live binaries.
+// See docs/PLAN-UNIFIED-UPGRADE-2026-12.md.
+
+const (
+	ReadyStateReady    = "ready"
+	ReadyStateFailed   = "failed"
+	ReadyStateDownload = "downloading"
+	readyTTLDefault    = 2 * time.Hour
+)
+
+// ReadyManifest is persisted as stage/<tag>/ready.json on each node.
+type ReadyManifest struct {
+	Tag    string            `json:"tag"`
+	Role   string            `json:"role"` // control | egress
+	State  string            `json:"state"`
+	Paths  map[string]string `json:"paths"` // relative name → sha256
+	TS     string            `json:"ts"`
+	Error  string            `json:"error,omitempty"`
+	SHA_OK bool              `json:"sha_ok"`
+}
+
+// NormalizeTag ensures leading v and trims space.
+func NormalizeTag(tag string) string {
+	tag = strings.TrimSpace(tag)
+	if tag == "" {
+		return ""
+	}
+	if !strings.HasPrefix(tag, "v") {
+		tag = "v" + tag
+	}
+	return tag
+}
+
+// StageDir is /var/lib/netductor/stage/vX.Y.Z
+func StageDir(tag string) string {
+	tag = NormalizeTag(tag)
+	return filepath.Join(paths.StateDir(), "stage", tag)
+}
+
+func readyPath(tag string) string {
+	return filepath.Join(StageDir(tag), "ready.json")
+}
+
+// WriteReady persists ready.json under the stage dir.
+func WriteReady(m ReadyManifest) error {
+	m.Tag = NormalizeTag(m.Tag)
+	if m.TS == "" {
+		m.TS = time.Now().UTC().Format(time.RFC3339)
+	}
+	dir := StageDir(m.Tag)
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		return err
+	}
+	b, err := json.MarshalIndent(m, "", "  ")
+	if err != nil {
+		return err
+	}
+	tmp := readyPath(m.Tag) + ".tmp"
+	if err := os.WriteFile(tmp, append(b, '\n'), 0o600); err != nil {
+		return err
+	}
+	return os.Rename(tmp, readyPath(m.Tag))
+}
+
+// ReadReady loads ready.json if present.
+func ReadReady(tag string) (ReadyManifest, error) {
+	var m ReadyManifest
+	b, err := os.ReadFile(readyPath(tag))
+	if err != nil {
+		return m, err
+	}
+	if err := json.Unmarshal(b, &m); err != nil {
+		return m, err
+	}
+	return m, nil
+}
+
+// ReadyFresh reports whether local ready.json is Ready for tag within TTL.
+func ReadyFresh(tag string, ttl time.Duration) bool {
+	if ttl <= 0 {
+		ttl = readyTTLDefault
+	}
+	m, err := ReadReady(tag)
+	if err != nil {
+		return false
+	}
+	if m.State != ReadyStateReady || !m.SHA_OK {
+		return false
+	}
+	if NormalizeTag(m.Tag) != NormalizeTag(tag) {
+		return false
+	}
+	ts, err := time.Parse(time.RFC3339, m.TS)
+	if err != nil {
+		return false
+	}
+	return time.Since(ts) <= ttl
+}
+
+// PrepareLocal downloads control-plane assets (node+tg) into stage without installing.
+// Idempotent when already ReadyFresh for the same tag.
+func PrepareLocal(tag string) (ReadyManifest, error) {
+	tag = NormalizeTag(tag)
+	if tag == "" {
+		return ReadyManifest{}, fmt.Errorf("empty tag")
+	}
+	if ReadyFresh(tag, readyTTLDefault) {
+		m, _ := ReadReady(tag)
+		return m, nil
+	}
+	dir := StageDir(tag)
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		return ReadyManifest{}, err
+	}
+	m := ReadyManifest{
+		Tag:   tag,
+		Role:  "control",
+		State: ReadyStateDownload,
+		Paths: map[string]string{},
+		TS:    time.Now().UTC().Format(time.RFC3339),
+	}
+	_ = WriteReady(m)
+
+	nodeStage := filepath.Join(dir, "netductor")
+	tgStage := filepath.Join(dir, "netductor-tg")
+	if err := ndupdate.DownloadReleaseAsset(tag, "node", nodeStage); err != nil {
+		m.State = ReadyStateFailed
+		m.Error = "node: " + err.Error()
+		m.SHA_OK = false
+		_ = WriteReady(m)
+		return m, fmt.Errorf("prepare node: %w", err)
+	}
+	if err := ndupdate.DownloadReleaseAsset(tag, "tg", tgStage); err != nil {
+		m.State = ReadyStateFailed
+		m.Error = "tg: " + err.Error()
+		m.SHA_OK = false
+		_ = WriteReady(m)
+		return m, fmt.Errorf("prepare tg: %w", err)
+	}
+	// Record path names; DownloadReleaseAsset already verified SHA against SUMS.
+	m.Paths["netductor"] = "verified"
+	m.Paths["netductor-tg"] = "verified"
+	m.State = ReadyStateReady
+	m.SHA_OK = true
+	m.Error = ""
+	m.TS = time.Now().UTC().Format(time.RFC3339)
+	if err := WriteReady(m); err != nil {
+		return m, err
+	}
+	return m, nil
+}
+
+// PrepareReport is fleet-level prepare status.
+type PrepareReport struct {
+	Tag      string            `json:"tag"`
+	OK       bool              `json:"ok"`
+	Local    ReadyManifest     `json:"local"`
+	Targets  []PrepareTarget   `json:"targets"`
+	Detail   string            `json:"detail,omitempty"`
+}
+
+// PrepareTarget is one egress prepare outcome as seen from control.
+type PrepareTarget struct {
+	ID     string `json:"id"`
+	Name   string `json:"name,omitempty"`
+	Online bool   `json:"online"`
+	Queued bool   `json:"queued"`
+	State  string `json:"state"` // pending|ready|failed|offline|unknown
+	Log    string `json:"log,omitempty"`
+}
+
+// PrepareFleetStrict: local prepare + queue prepare:vX on all online secondaries.
+// Does not wait for egress completion (caller may WaitPrepareEgress).
+func PrepareFleetStrict(tag string) (PrepareReport, error) {
+	tag = NormalizeTag(tag)
+	rep := PrepareReport{Tag: tag, OK: true}
+	if tag == "" {
+		rep.OK = false
+		rep.Detail = "empty tag"
+		return rep, fmt.Errorf("empty tag")
+	}
+
+	// Strict: every registered secondary must be online before we stage anything fleet-wide.
+	devs := secondary.List()
+	offline := []string{}
+	for _, d := range devs {
+		on := secondary.Online(d, 2*time.Minute)
+		t := PrepareTarget{ID: d.ID, Name: d.Name, Online: on, State: "pending"}
+		if !on {
+			t.State = "offline"
+			offline = append(offline, d.ID)
+		}
+		rep.Targets = append(rep.Targets, t)
+	}
+	if len(offline) > 0 {
+		rep.OK = false
+		rep.Detail = "strict: offline secondaries: " + strings.Join(offline, ",")
+		return rep, fmt.Errorf("%s", rep.Detail)
+	}
+
+	local, err := PrepareLocal(tag)
+	rep.Local = local
+	if err != nil {
+		rep.OK = false
+		rep.Detail = err.Error()
+		return rep, err
+	}
+
+	cmd := "prepare:" + strings.TrimPrefix(tag, "v")
+	for i := range rep.Targets {
+		id := rep.Targets[i].ID
+		if err := secondary.EnqueueCmd(id, cmd); err != nil {
+			rep.Targets[i].State = "failed"
+			rep.Targets[i].Log = err.Error()
+			rep.OK = false
+			rep.Detail = "enqueue " + id + ": " + err.Error()
+			return rep, fmt.Errorf("enqueue prepare on %s: %w", id, err)
+		}
+		rep.Targets[i].Queued = true
+		rep.Targets[i].State = "pending"
+	}
+	rep.Detail = "local ready; prepare queued on " + fmt.Sprintf("%d", len(rep.Targets)) + " secondary(ies)"
+	return rep, nil
+}
+
+// WaitPrepareEgress polls LastCmd until all targets report prepare success or timeout.
+func WaitPrepareEgress(tag string, timeout time.Duration) (PrepareReport, error) {
+	tag = NormalizeTag(tag)
+	ver := strings.TrimPrefix(tag, "v")
+	cmdPrefix := "prepare:" + ver
+	if timeout <= 0 {
+		timeout = 15 * time.Minute
+	}
+	deadline := time.Now().Add(timeout)
+	rep := PrepareReport{Tag: tag, OK: true}
+	if m, err := ReadReady(tag); err == nil {
+		rep.Local = m
+	}
+
+	for {
+		devs := secondary.List()
+		rep.Targets = nil
+		anyFail := false
+		pending := 0
+		readyN := 0
+		for _, d := range devs {
+			t := PrepareTarget{ID: d.ID, Name: d.Name, Online: secondary.Online(d, 2*time.Minute)}
+			lc := strings.TrimSpace(d.LastCmd)
+			if lc == cmdPrefix || strings.HasPrefix(lc, cmdPrefix) {
+				log := d.LastCmdLog
+				okLog := strings.Contains(log, "prepare ready") || strings.Contains(log, "state=ready")
+				if d.LastCmdOK && okLog {
+					t.State = ReadyStateReady
+					t.Log = trimLog(log)
+					readyN++
+				} else if !d.LastCmdOK {
+					t.State = ReadyStateFailed
+					t.Log = trimLog(log)
+					anyFail = true
+				} else {
+					t.State = "pending"
+					pending++
+				}
+			} else {
+				t.State = "pending"
+				pending++
+			}
+			rep.Targets = append(rep.Targets, t)
+		}
+		if anyFail {
+			rep.OK = false
+			rep.Detail = "one or more secondaries failed prepare"
+			return rep, fmt.Errorf("%s", rep.Detail)
+		}
+		if len(devs) == 0 || (pending == 0 && readyN == len(devs)) {
+			rep.OK = true
+			rep.Detail = "all secondaries prepare ready"
+			return rep, nil
+		}
+		if time.Now().After(deadline) {
+			rep.OK = false
+			rep.Detail = fmt.Sprintf("timeout waiting prepare (%d pending)", pending)
+			return rep, fmt.Errorf("%s", rep.Detail)
+		}
+		time.Sleep(5 * time.Second)
+	}
+}
+
+func trimLog(s string) string {
+	s = strings.TrimSpace(s)
+	if len(s) > 800 {
+		return s[len(s)-800:]
+	}
+	return s
+}
+
+// CollectPrepareStatus is a one-shot view without queueing.
+func CollectPrepareStatus(tag string) PrepareReport {
+	tag = NormalizeTag(tag)
+	rep := PrepareReport{Tag: tag, OK: true}
+	if m, err := ReadReady(tag); err == nil {
+		rep.Local = m
+		if m.State != ReadyStateReady {
+			rep.OK = false
+		}
+	} else {
+		rep.Local = ReadyManifest{Tag: tag, State: "absent"}
+		rep.OK = false
+	}
+	ver := strings.TrimPrefix(tag, "v")
+	cmdPrefix := "prepare:" + ver
+	for _, d := range secondary.List() {
+		t := PrepareTarget{ID: d.ID, Name: d.Name, Online: secondary.Online(d, 2*time.Minute), State: "unknown"}
+		if strings.HasPrefix(strings.TrimSpace(d.LastCmd), cmdPrefix) {
+			if d.LastCmdOK {
+				t.State = ReadyStateReady
+			} else {
+				t.State = ReadyStateFailed
+				rep.OK = false
+			}
+			t.Log = trimLog(d.LastCmdLog)
+		} else if !t.Online {
+			t.State = "offline"
+			rep.OK = false
+		}
+		rep.Targets = append(rep.Targets, t)
+	}
+	return rep
+}

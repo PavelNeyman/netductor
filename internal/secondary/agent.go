@@ -639,6 +639,9 @@ func runAgentCmd(cmd string) (ok bool, log string) {
 		if strings.HasPrefix(cmd, "upgrade:") {
 			return secondaryUpgrade(strings.TrimPrefix(cmd, "upgrade:"))
 		}
+		if strings.HasPrefix(cmd, "prepare:") {
+			return secondaryPrepare(strings.TrimPrefix(cmd, "prepare:"))
+		}
 		if strings.HasPrefix(cmd, "ssh_allowlist:") {
 			b64 := strings.TrimPrefix(cmd, "ssh_allowlist:")
 			if err := integrity.ApplyAllowlistFromB64(b64); err != nil {
@@ -850,6 +853,123 @@ func VersionHint() string {
 
 // secondaryUpgrade downloads node+agent from GitHub Release (no apt storm).
 // tag empty → VersionHint / latest file VERSION.
+
+// secondaryPrepare downloads release assets into durable stage dir and writes ready.json.
+// Does not replace live binaries (fleet prepare phase A).
+func secondaryPrepare(tag string) (bool, string) {
+	var log strings.Builder
+	tag = strings.TrimSpace(strings.TrimPrefix(tag, "v"))
+	if tag == "" {
+		return false, "prepare denied: empty version"
+	}
+	for _, r := range tag {
+		if (r < '0' || r > '9') && r != '.' {
+			return false, "prepare denied: invalid version characters"
+		}
+	}
+	parts := strings.Split(tag, ".")
+	for _, part := range parts {
+		if part == "" {
+			return false, "prepare denied: malformed version"
+		}
+	}
+	arch := runtime.GOARCH
+	if arch != "amd64" && arch != "arm64" {
+		return false, "prepare denied: unsupported architecture " + arch
+	}
+	fullTag := "v" + tag
+	stageRoot := filepath.Join(paths.StateDir(), "stage", fullTag)
+	readyFile := filepath.Join(stageRoot, "ready.json")
+	// Idempotent: already ready for this tag.
+	if b, err := os.ReadFile(readyFile); err == nil {
+		if strings.Contains(string(b), `"state": "ready"`) || strings.Contains(string(b), `"state":"ready"`) {
+			log.WriteString("prepare ready (cached) tag=" + fullTag + " state=ready\n")
+			return true, log.String()
+		}
+	}
+	if err := os.MkdirAll(stageRoot, 0o700); err != nil {
+		return false, "prepare mkdir: " + err.Error()
+	}
+	nodeAsset := "netductor-linux-" + arch
+	base := "https://github.com/PavelNeyman/netductor/releases/download/" + fullTag + "/"
+	log.WriteString(fmt.Sprintf("prepare tag=%s arch=%s stage=%s\n", fullTag, arch, stageRoot))
+
+	download := func(asset string) (string, error) {
+		dest := filepath.Join(stageRoot, asset)
+		url := base + asset
+		cmd := exec.Command("curl", "-fL", "--proto", "=https", "--proto-redir", "=https", "--connect-timeout", "20", "--max-time", "180", "-o", dest, url)
+		out, err := cmd.CombinedOutput()
+		log.Write(out)
+		if err != nil {
+			cmd = exec.Command("wget", "--https-only", "--timeout=30", "--tries=2", "-O", dest, url)
+			out, err = cmd.CombinedOutput()
+			log.Write(out)
+			if err != nil {
+				return "", fmt.Errorf("%s: %v", asset, err)
+			}
+		}
+		st, err := os.Stat(dest)
+		if err != nil || st.Size() < 1024 {
+			return "", fmt.Errorf("%s missing or too small", asset)
+		}
+		return dest, nil
+	}
+
+	assetPath, err := download(nodeAsset)
+	if err != nil {
+		return false, "prepare download: " + err.Error() + "\n" + log.String()
+	}
+	sumsPath, err := download("SHA256SUMS")
+	if err != nil {
+		return false, "prepare refuse without SHA256SUMS: " + err.Error()
+	}
+	sums, err := os.ReadFile(sumsPath)
+	if err != nil {
+		return false, "read SHA256SUMS: " + err.Error()
+	}
+	want := ""
+	for _, line := range strings.Split(string(sums), "\n") {
+		fields := strings.Fields(line)
+		if len(fields) >= 2 && strings.TrimPrefix(strings.TrimPrefix(fields[1], "*"), "./") == nodeAsset {
+			want = fields[0]
+			break
+		}
+	}
+	if len(want) != 64 {
+		return false, "SHA256SUMS missing " + nodeAsset
+	}
+	got, err := fileSHA256HexPath(assetPath)
+	if err != nil {
+		return false, "hash: " + err.Error()
+	}
+	if !strings.EqualFold(got, want) {
+		return false, fmt.Sprintf("SHA256 mismatch %s got %s want %s", nodeAsset, got, want)
+	}
+	// Stable name for commit phase.
+	stable := filepath.Join(stageRoot, "netductor")
+	if err := copyFileDurable(assetPath, stable, 0o755); err != nil {
+		return false, "stage netductor: " + err.Error()
+	}
+	ready := map[string]any{
+		"tag":    fullTag,
+		"role":   "egress",
+		"state":  "ready",
+		"sha_ok": true,
+		"paths":  map[string]string{"netductor": strings.ToLower(got)},
+		"ts":     time.Now().UTC().Format(time.RFC3339),
+	}
+	jb, _ := json.MarshalIndent(ready, "", "  ")
+	tmp := readyFile + ".tmp"
+	if err := os.WriteFile(tmp, append(jb, '\n'), 0o600); err != nil {
+		return false, "write ready: " + err.Error()
+	}
+	if err := os.Rename(tmp, readyFile); err != nil {
+		return false, "ready rename: " + err.Error()
+	}
+	log.WriteString("prepare ready tag=" + fullTag + " state=ready sha=" + got[:12] + "…\n")
+	return true, log.String()
+}
+
 func secondaryUpgrade(tag string) (bool, string) {
 	var log strings.Builder
 	tag = strings.TrimPrefix(strings.TrimSpace(tag), "v")
