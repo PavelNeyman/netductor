@@ -172,6 +172,7 @@ func PrepareLocal(tag string) (ReadyManifest, error) {
 type PrepareReport struct {
 	Tag      string            `json:"tag"`
 	OK       bool              `json:"ok"`
+	QueuedAt time.Time         `json:"-"` // wall clock when cmds were enqueued (stale LastCmd filter)
 	Local    ReadyManifest     `json:"local"`
 	Targets  []PrepareTarget   `json:"targets"`
 	Detail   string            `json:"detail,omitempty"`
@@ -225,6 +226,8 @@ func PrepareFleetStrict(tag string) (PrepareReport, error) {
 	}
 
 	cmd := "prepare:" + strings.TrimPrefix(tag, "v")
+	// Clock skew: accept reports slightly before local enqueue time.
+	rep.QueuedAt = time.Now().UTC().Add(-2 * time.Second)
 	for i := range rep.Targets {
 		id := rep.Targets[i].ID
 		if err := secondary.EnqueueCmd(id, cmd); err != nil {
@@ -242,7 +245,8 @@ func PrepareFleetStrict(tag string) (PrepareReport, error) {
 }
 
 // WaitPrepareEgress polls LastCmd until all targets report prepare success or timeout.
-func WaitPrepareEgress(tag string, timeout time.Duration) (PrepareReport, error) {
+// after: only treat LastCmd as this attempt if LastCmdAt >= after (ignores stale fail/success).
+func WaitPrepareEgress(tag string, timeout time.Duration, after time.Time) (PrepareReport, error) {
 	tag = NormalizeTag(tag)
 	ver := strings.TrimPrefix(tag, "v")
 	cmdPrefix := "prepare:" + ver
@@ -250,7 +254,7 @@ func WaitPrepareEgress(tag string, timeout time.Duration) (PrepareReport, error)
 		timeout = 15 * time.Minute
 	}
 	deadline := time.Now().Add(timeout)
-	rep := PrepareReport{Tag: tag, OK: true}
+	rep := PrepareReport{Tag: tag, OK: true, QueuedAt: after}
 	if m, err := ReadReady(tag); err == nil {
 		rep.Local = m
 	}
@@ -262,28 +266,29 @@ func WaitPrepareEgress(tag string, timeout time.Duration) (PrepareReport, error)
 		pending := 0
 		readyN := 0
 		for _, d := range devs {
-			t := PrepareTarget{ID: d.ID, Name: d.Name, Online: secondary.Online(d, 2*time.Minute)}
+			pt := PrepareTarget{ID: d.ID, Name: d.Name, Online: secondary.Online(d, 2*time.Minute)}
 			lc := strings.TrimSpace(d.LastCmd)
-			if lc == cmdPrefix || strings.HasPrefix(lc, cmdPrefix) {
+			fresh := after.IsZero() || !d.LastCmdAt.Before(after)
+			if fresh && (lc == cmdPrefix || strings.HasPrefix(lc, cmdPrefix)) {
 				log := d.LastCmdLog
 				okLog := strings.Contains(log, "prepare ready") || strings.Contains(log, "state=ready")
 				if d.LastCmdOK && okLog {
-					t.State = ReadyStateReady
-					t.Log = trimLog(log)
+					pt.State = ReadyStateReady
+					pt.Log = trimLog(log)
 					readyN++
 				} else if !d.LastCmdOK {
-					t.State = ReadyStateFailed
-					t.Log = trimLog(log)
+					pt.State = ReadyStateFailed
+					pt.Log = trimLog(log)
 					anyFail = true
 				} else {
-					t.State = "pending"
+					pt.State = "pending"
 					pending++
 				}
 			} else {
-				t.State = "pending"
+				pt.State = "pending"
 				pending++
 			}
-			rep.Targets = append(rep.Targets, t)
+			rep.Targets = append(rep.Targets, pt)
 		}
 		if anyFail {
 			rep.OK = false

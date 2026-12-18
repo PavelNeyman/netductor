@@ -199,9 +199,9 @@ func CommitFromStage(tag string, opts CommitOpts) error {
 	}
 
 	if !opts.SkipSecondaries {
-		queueSecondaryUpgrades(tag)
+		queuedAt := queueSecondaryUpgrades(tag)
 		fmt.Fprintln(os.Stderr, "stack commit: waiting secondary upgrades…")
-		if err := WaitSecondaryUpgrades(tag, 20*time.Minute); err != nil {
+		if err := WaitSecondaryUpgrades(tag, 20*time.Minute, queuedAt); err != nil {
 			fmt.Fprintln(os.Stderr, "warn: secondary upgrade wait:", err)
 			notify.AlertOnce("stack:commit-ok:"+tag, "✅ Control <code>"+tag+"</code> committed; ⚠️ egress: "+err.Error())
 		} else {
@@ -230,10 +230,13 @@ func CommitFromStage(tag string, opts CommitOpts) error {
 	return nil
 }
 
-func queueSecondaryUpgrades(tag string) {
+// queueSecondaryUpgrades enqueues upgrade:vX on online secondaries.
+// Returns "after" timestamp: only LastCmdAt >= after counts for this attempt.
+func queueSecondaryUpgrades(tag string) time.Time {
 	tag = NormalizeTag(tag)
 	ver := strings.TrimPrefix(tag, "v")
 	cmd := "upgrade:" + ver
+	after := time.Now().UTC().Add(-2 * time.Second)
 	for _, d := range secondary.List() {
 		if !secondary.Online(d, 2*time.Minute) {
 			fmt.Fprintln(os.Stderr, "skip offline secondary", d.ID)
@@ -246,6 +249,7 @@ func queueSecondaryUpgrades(tag string) {
 		}
 		fmt.Fprintln(os.Stderr, "queued", cmd, "for", d.ID)
 	}
+	return after
 }
 
 // postInstallHealth mirrors apply health subset used after pair install.
@@ -269,7 +273,7 @@ func ApplyFleet(tag string, noBackup bool, skipPins bool) error {
 	}
 	fmt.Fprintf(os.Stderr, "prepare: %s\n", rep.Detail)
 	if len(rep.Targets) > 0 {
-		wrep, werr := WaitPrepareEgress(tag, 15*time.Minute)
+		wrep, werr := WaitPrepareEgress(tag, 15*time.Minute, rep.QueuedAt)
 		if werr != nil {
 			return fmt.Errorf("prepare wait: %w (%s)", werr, wrep.Detail)
 		}
@@ -319,8 +323,8 @@ func ensureSingBoxPinAfterCommit() error {
 
 
 // WaitSecondaryUpgrades polls until every registered secondary reports LastCmd upgrade:vX ok or timeout.
-// Offline nodes count as pending (not success) — avoids false OK during agent restart/outage.
-func WaitSecondaryUpgrades(tag string, timeout time.Duration) error {
+// Offline nodes count as pending (not success). Stale LastCmd (LastCmdAt before after) is ignored.
+func WaitSecondaryUpgrades(tag string, timeout time.Duration, after time.Time) error {
 	tag = NormalizeTag(tag)
 	ver := strings.TrimPrefix(tag, "v")
 	prefix := "upgrade:" + ver
@@ -337,6 +341,11 @@ func WaitSecondaryUpgrades(tag string, timeout time.Duration) error {
 		for _, d := range devs {
 			lc := strings.TrimSpace(d.LastCmd)
 			log := d.LastCmdLog
+			fresh := after.IsZero() || !d.LastCmdAt.Before(after)
+			if !fresh {
+				pending++
+				continue
+			}
 			okDone := (lc == prefix || strings.HasPrefix(lc, prefix)) && d.LastCmdOK &&
 				(strings.Contains(log, "DONE v"+ver) || strings.Contains(log, "DONE v"+tag))
 			if okDone {
@@ -344,11 +353,9 @@ func WaitSecondaryUpgrades(tag string, timeout time.Duration) error {
 				continue
 			}
 			if (lc == prefix || strings.HasPrefix(lc, prefix)) && !d.LastCmdOK && d.LastCmd != "" {
-				// Failed report for this upgrade attempt (LastCmd matches).
 				failed++
 				continue
 			}
-			// Not done: still queued, in progress, offline, or last cmd is unrelated.
 			pending++
 		}
 		if failed > 0 {

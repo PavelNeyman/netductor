@@ -74,7 +74,7 @@ func runStack(args []string) {
 			os.Exit(1)
 		}
 		if wait {
-			wrep, werr := stack.WaitPrepareEgress(tag, 15*time.Minute)
+			wrep, werr := stack.WaitPrepareEgress(tag, 15*time.Minute, rep.QueuedAt)
 			_ = enc.Encode(wrep)
 			if werr != nil {
 				fmt.Fprintln(os.Stderr, werr)
