@@ -1182,6 +1182,8 @@ func secondaryUpgrade(tag string) (bool, string) {
 		_ = exec.Command("systemctl", "restart", "sing-box").Run()
 		_ = integrity.UpdateFileHashes([]string{"/usr/local/bin/sing-box"})
 	}
+	// Drop fleet stage for this tag (prepare artifacts no longer needed).
+	_ = os.RemoveAll(filepath.Join(paths.StateDir(), "stage", "v"+tag))
 	// Report command completion to core before restarting this agent process.
 	go func() {
 		time.Sleep(5 * time.Second)

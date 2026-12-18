@@ -74,6 +74,21 @@ func doctorRunChecks(h doctorHooks) {
 	h.check("sing-box unit", activeUnit("sing-box"))
 	if h.exists("/usr/local/bin/sing-box") && h.exists("/usr/local/etc/sing-box/config.json") {
 		h.check("sing-box config", exec.Command("/usr/local/bin/sing-box", "check", "-c", "/usr/local/etc/sing-box/config.json").Run() == nil)
+		if b, err := os.ReadFile("/usr/local/etc/sing-box/config.json"); err == nil {
+			s := string(b)
+			if strings.Contains(s, `"independent_cache"`) {
+				doctorPrintln("WARN sing-box config still has independent_cache (deprecated)")
+				(*h.warn)++
+			} else {
+				doctorPrintln("OK   sing-box config without independent_cache")
+				(*h.ok)++
+			}
+			if strings.Contains(s, `"sniff": true`) || strings.Contains(s, `"sniff":true`) {
+				doctorPrintln("WARN sing-box config has legacy inbound sniff field")
+				(*h.warn)++
+			}
+		}
+
 		fi, err := os.Stat("/usr/local/etc/sing-box/config.json")
 		h.warnCheck("sing-box config perms 600", err == nil && fi.Mode().Perm()&0o077 == 0)
 		// Prefer variant a (blocky DNS). b/c are fallbacks after check failure.

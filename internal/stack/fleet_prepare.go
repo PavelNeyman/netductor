@@ -162,6 +162,9 @@ func PrepareLocal(tag string) (ReadyManifest, error) {
 	if err := WriteReady(m); err != nil {
 		return m, err
 	}
+	if n := PruneStages(tag, 48*time.Hour); n > 0 {
+		fmt.Fprintf(os.Stderr, "stage prune: removed %d old stage dir(s)\n", n)
+	}
 	return m, nil
 }
 
@@ -341,4 +344,37 @@ func CollectPrepareStatus(tag string) PrepareReport {
 		rep.Targets = append(rep.Targets, t)
 	}
 	return rep
+}
+
+// PruneStages removes stage directories older than maxAge, always keeping keepTag if non-empty.
+func PruneStages(keepTag string, maxAge time.Duration) (removed int) {
+	keepTag = NormalizeTag(keepTag)
+	if maxAge <= 0 {
+		maxAge = 48 * time.Hour
+	}
+	root := filepath.Join(paths.StateDir(), "stage")
+	ents, err := os.ReadDir(root)
+	if err != nil {
+		return 0
+	}
+	for _, e := range ents {
+		if !e.IsDir() {
+			continue
+		}
+		name := e.Name()
+		if keepTag != "" && name == keepTag {
+			continue
+		}
+		p := filepath.Join(root, name)
+		st, err := os.Stat(p)
+		if err != nil {
+			continue
+		}
+		if time.Since(st.ModTime()) > maxAge {
+			if os.RemoveAll(p) == nil {
+				removed++
+			}
+		}
+	}
+	return removed
 }

@@ -200,7 +200,13 @@ func CommitFromStage(tag string, opts CommitOpts) error {
 
 	if !opts.SkipSecondaries {
 		queueSecondaryUpgrades(tag)
-		notify.AlertOnce("stack:commit-ok:"+tag, "✅ Stack commit <code>"+tag+"</code> (egress upgrade:v"+strings.TrimPrefix(tag, "v")+" queued)")
+		fmt.Fprintln(os.Stderr, "stack commit: waiting secondary upgrades…")
+		if err := WaitSecondaryUpgrades(tag, 20*time.Minute); err != nil {
+			fmt.Fprintln(os.Stderr, "warn: secondary upgrade wait:", err)
+			notify.AlertOnce("stack:commit-ok:"+tag, "✅ Control <code>"+tag+"</code> committed; ⚠️ egress: "+err.Error())
+		} else {
+			notify.AlertOnce("stack:commit-ok:"+tag, "✅ Fleet commit <code>"+tag+"</code> (control + egress)")
+		}
 	} else {
 		notify.AlertOnce("stack:commit-ok:"+tag, "✅ Stack commit <code>"+tag+"</code> (control-only)")
 		printSecondaryUpgradeHint(tag)
@@ -219,6 +225,7 @@ func CommitFromStage(tag string, opts CommitOpts) error {
 	}
 	// Drop durable fleet stage for this tag after successful control commit (egress has own stage).
 	_ = os.RemoveAll(StageDir(tag))
+	_ = PruneStages("", 48*time.Hour)
 	applyOK = true
 	return nil
 }
@@ -308,4 +315,49 @@ func ensureSingBoxPinAfterCommit() error {
 	}
 	fmt.Fprintln(os.Stderr, "stack commit: sing-box at pin, integrity updated")
 	return nil
+}
+
+
+// WaitSecondaryUpgrades polls until all online secondaries report LastCmd upgrade:vX ok or timeout.
+func WaitSecondaryUpgrades(tag string, timeout time.Duration) error {
+	tag = NormalizeTag(tag)
+	ver := strings.TrimPrefix(tag, "v")
+	prefix := "upgrade:" + ver
+	if timeout <= 0 {
+		timeout = 20 * time.Minute
+	}
+	deadline := time.Now().Add(timeout)
+	for {
+		devs := secondary.List()
+		if len(devs) == 0 {
+			return nil
+		}
+		pending, failed := 0, 0
+		for _, d := range devs {
+			if !secondary.Online(d, 3*time.Minute) {
+				continue
+			}
+			lc := strings.TrimSpace(d.LastCmd)
+			if lc == prefix || strings.HasPrefix(lc, prefix) {
+				if d.LastCmdOK && (strings.Contains(d.LastCmdLog, "DONE v"+ver) || strings.Contains(d.LastCmdLog, "DONE v"+tag)) {
+					continue
+				}
+				if !d.LastCmdOK {
+					failed++
+					continue
+				}
+			}
+			pending++
+		}
+		if failed > 0 {
+			return fmt.Errorf("secondary upgrade failed on %d node(s)", failed)
+		}
+		if pending == 0 {
+			return nil
+		}
+		if time.Now().After(deadline) {
+			return fmt.Errorf("timeout waiting secondary upgrade (%d pending)", pending)
+		}
+		time.Sleep(5 * time.Second)
+	}
 }

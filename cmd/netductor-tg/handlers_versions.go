@@ -294,6 +294,13 @@ func handleVersionsCB(token string, chat int64, msgID int, data string) {
 			return
 		}
 		msg := "⬇️ " + T("ver_confirm") + " <code>" + esc(tag) + "</code>?"
+		if pri && sec {
+			if ru {
+				msg += "\n\n<i>Флот: prepare -> install control -> egress -> pin sing-box.</i>"
+			} else {
+				msg += "\n\n<i>Fleet: prepare -> install control -> egress -> sing-box pin.</i>"
+			}
+		}
 		kb := map[string]any{"inline_keyboard": [][]map[string]any{
 			{btn("✅ "+tag, "m:ver:apply:go:"+tag, "primary")},
 			{btn("⬅️", "m:versions", ""), btn(T("main_menu"), "m:menu", "")},

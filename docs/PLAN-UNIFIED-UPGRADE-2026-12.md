@@ -173,6 +173,8 @@ netductor stack apply   vX.Y.Z   # = prepare + commit under strict policy (one s
 
 ### Phase E — Polish
 
+**Partial (2026-12-18):** stage prune 48h; wait secondary upgrade after commit; TG fleet confirm text; doctor independent_cache/legacy sniff; S clears stage after upgrade.
+
 1. TTL/expiry of ready; disk cleanup of old stages.  
 2. Progress events to TG (percent / node state).  
 3. Optional best-effort policy for multi-S later.  
@@ -267,12 +269,12 @@ Items below came from the **sing-box pin / integrity / TG / review** thread. Eac
 
 | Item | Status | Phase |
 |------|--------|-------|
-| Auto-queue secondary after primary apply | **PLAN** | C (via prepare barrier + commit, **not** old desired_release) |
-| Strict online check before changing binaries | **PLAN** | A/B preflight |
-| Prepare download everywhere, then install | **PLAN** | A–B core |
-| One TG button, two visible steps | **PLAN** | C + E UX |
-| `--skip-pins` / control-only canary | **PLAN** | B–D flags |
-| Pins version-diff inside apply | **PLAN** | D |
+| Auto-queue secondary after primary apply | **DONE** | commit queues + waits upgrade |
+| Strict online check before changing binaries | **DONE** | prepare/commit strict |
+| Prepare download everywhere, then install | **DONE** | prepare → commit |
+| One TG button, two visible steps | **DONE** | Apply both → ScheduleApply; confirm text |
+| `--skip-pins` / control-only canary | **DONE** | flags on apply/commit |
+| Pins version-diff inside apply | **DONE** | pin plane after ND |
 | Reintroduce heartbeat `desired_release` self-update | **OUT** | Forbidden |
 
 ### 8.6 Review items explicitly not blocking this train
