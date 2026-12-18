@@ -1034,9 +1034,31 @@ func secondaryUpgrade(tag string) (bool, string) {
 		}
 		return dest, nil
 	}
-	assetPath, err := download(nodeAsset)
-	if err != nil {
-		return false, err.Error()
+
+	// Prefer fleet prepare stage (Phase A) when present — skip network download.
+	var assetPath string
+	fleetStable := filepath.Join(paths.StateDir(), "stage", "v"+tag, "netductor")
+	fleetReady := filepath.Join(paths.StateDir(), "stage", "v"+tag, "ready.json")
+	if b, err := os.ReadFile(fleetReady); err == nil {
+		body := string(b)
+		if strings.Contains(body, `"state": "ready"`) || strings.Contains(body, `"state":"ready"`) {
+			if st, err := os.Stat(fleetStable); err == nil && st.Mode().IsRegular() && st.Size() > 1024 {
+				dest := filepath.Join(stageDir, nodeAsset)
+				if err := copyFileDurable(fleetStable, dest, 0o755); err != nil {
+					return false, "copy fleet stage: " + err.Error()
+				}
+				assetPath = dest
+				log.WriteString("upgrade source=fleet-stage path=" + fleetStable + "\n")
+			}
+		}
+	}
+	if assetPath == "" {
+		var err error
+		assetPath, err = download(nodeAsset)
+		if err != nil {
+			return false, err.Error()
+		}
+		log.WriteString("upgrade source=github\n")
 	}
 	if st, err := os.Stat(assetPath); err != nil || st.Size() < 1000 {
 		return false, "downloaded node binary is missing or too small"

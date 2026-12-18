@@ -19,7 +19,9 @@ func runStack(args []string) {
   netductor stack preflight [vX.Y.Z]
   netductor stack prepare [vX.Y.Z] [--wait]   # Phase A: stage+SHA, queue prepare on egress
   netductor stack prepare-status [vX.Y.Z] [--json]
-  netductor stack apply [vX.Y.Z] [--dry-run] [--chain]
+  netductor stack commit [vX.Y.Z] [--control-only] [--no-backup]  # Phase B: install from stage
+  netductor stack apply-fleet [vX.Y.Z] [--no-backup]  # prepare --wait + commit
+  netductor stack apply [vX.Y.Z] [--dry-run] [--chain]  # legacy primary-only apply
   netductor stack schedule [vX.Y.Z]
   netductor stack rollback | heal | promote
   netductor stack pin [reason] | unpin
@@ -92,6 +94,55 @@ func runStack(args []string) {
 		if !rep.OK {
 			os.Exit(1)
 		}
+		return
+	case "commit":
+		tag := ""
+		controlOnly := false
+		noBackup := false
+		for _, a := range args[1:] {
+			switch a {
+			case "--control-only":
+				controlOnly = true
+			case "--no-backup":
+				noBackup = true
+			default:
+				if !strings.HasPrefix(a, "-") && tag == "" {
+					tag = a
+				}
+			}
+		}
+		if tag == "" {
+			fmt.Fprintln(os.Stderr, "usage: netductor stack commit vX.Y.Z [--control-only] [--no-backup]")
+			os.Exit(2)
+		}
+		err := stack.CommitFromStage(tag, stack.CommitOpts{NoBackup: noBackup, SkipSecondaries: controlOnly})
+		if err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			os.Exit(1)
+		}
+		installBashCompletionBestEffort()
+		return
+	case "apply-fleet":
+		tag := ""
+		noBackup := false
+		for _, a := range args[1:] {
+			if a == "--no-backup" {
+				noBackup = true
+				continue
+			}
+			if !strings.HasPrefix(a, "-") && tag == "" {
+				tag = a
+			}
+		}
+		if tag == "" {
+			fmt.Fprintln(os.Stderr, "usage: netductor stack apply-fleet vX.Y.Z [--no-backup]")
+			os.Exit(2)
+		}
+		if err := stack.ApplyFleet(tag, noBackup); err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			os.Exit(1)
+		}
+		installBashCompletionBestEffort()
 		return
 	case "apply":
 		tag := ""

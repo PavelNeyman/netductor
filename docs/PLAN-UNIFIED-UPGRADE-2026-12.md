@@ -149,6 +149,8 @@ netductor stack apply   vX.Y.Z   # = prepare + commit under strict policy (one s
 
 ### Phase B — Commit from stage
 
+**Partial (2026-12-18):** `stack commit`, `stack apply-fleet`; secondary `upgrade:vX` prefers fleet stage; control-only flag. Pins still Phase D.
+
 1. Control install reads stage when present (same atomic pair rules as current apply).  
 2. Egress `upgrade:vX` prefers stage; clears ready on success.  
 3. `stack commit` orchestrates P then S; waits agent CmdDone.  
