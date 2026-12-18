@@ -262,3 +262,12 @@ func ApplyFleet(tag string, noBackup bool) error {
 	}
 	return CommitFromStage(tag, CommitOpts{NoBackup: noBackup})
 }
+
+// ApplyDefault is Phase C product default: fleet barrier when secondaries exist,
+// otherwise primary-only ApplyOpts (same as historical single-node).
+func ApplyDefault(tag string, noBackup bool) error {
+	if len(secondary.List()) == 0 {
+		return ApplyOpts(tag, noBackup)
+	}
+	return ApplyFleet(tag, noBackup)
+}

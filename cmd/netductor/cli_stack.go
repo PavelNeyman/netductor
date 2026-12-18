@@ -21,7 +21,8 @@ func runStack(args []string) {
   netductor stack prepare-status [vX.Y.Z] [--json]
   netductor stack commit [vX.Y.Z] [--control-only] [--no-backup]  # Phase B: install from stage
   netductor stack apply-fleet [vX.Y.Z] [--no-backup]  # prepare --wait + commit
-  netductor stack apply [vX.Y.Z] [--dry-run] [--chain]  # legacy primary-only apply
+  netductor stack apply [vX.Y.Z] [--dry-run] [--chain] [--control-only] [--no-backup]
+    default: fleet (prepare+commit) when secondaries registered; --control-only = primary only
   netductor stack schedule [vX.Y.Z]
   netductor stack rollback | heal | promote
   netductor stack pin [reason] | unpin
@@ -146,8 +147,21 @@ func runStack(args []string) {
 		return
 	case "apply":
 		tag := ""
-		if len(args) > 1 {
-			tag = args[1]
+		controlOnly := false
+		noBackup := false
+		for _, a := range args[1:] {
+			switch a {
+			case "--control-only":
+				controlOnly = true
+			case "--no-backup":
+				noBackup = true
+			case "--chain", "--dry-run", "--json", "--help", "-h":
+				// handled via parseCLIOpts / o.*
+			default:
+				if !strings.HasPrefix(a, "-") && tag == "" {
+					tag = a
+				}
+			}
 		}
 		if o.DryRun {
 			pf := stack.Preflight(tag)
@@ -157,7 +171,11 @@ func runStack(args []string) {
 					fmt.Println("chain:", stack.FormatApplyPath(steps))
 				}
 			}
-			fmt.Println("dry-run: stack apply not executed")
+			mode := "fleet"
+			if controlOnly {
+				mode = "control-only"
+			}
+			fmt.Println("dry-run: stack apply not executed (" + mode + ")")
 			if !pf.OK {
 				os.Exit(1)
 			}
@@ -166,8 +184,11 @@ func runStack(args []string) {
 		var err error
 		if o.Chain {
 			err = stack.ApplyChain(tag)
+		} else if controlOnly {
+			err = stack.ApplyOpts(tag, noBackup)
 		} else {
-			err = stack.Apply(tag)
+			// Phase C: default fleet when any secondary registered; else primary apply.
+			err = stack.ApplyDefault(tag, noBackup)
 		}
 		if err != nil {
 			fmt.Fprintln(os.Stderr, err)

@@ -700,8 +700,8 @@ func printSecondaryUpgradeHint(tag string) {
 		return
 	}
 	fmt.Fprintln(os.Stderr, "")
-	fmt.Fprintln(os.Stderr, "NOTE: primary (control) stack apply does NOT upgrade secondary (egress) agents.")
-	fmt.Fprintf(os.Stderr, "To upgrade each secondary to v%s, on primary run:\n", tag)
+	fmt.Fprintln(os.Stderr, "NOTE: control-only apply — egress not in this train. Prefer: stack apply / apply-fleet")
+	fmt.Fprintf(os.Stderr, "Manual secondary upgrade to v%s:\n", tag)
 	devs := secondary.List()
 	if len(devs) == 0 {
 		fmt.Fprintf(os.Stderr, "  netductor secondary cmd <agent-id> upgrade:v%s\n", tag)
@@ -1232,8 +1232,18 @@ WantedBy=timers.target
 	return nil
 }
 
-// ScheduleApply runs stack apply via systemd-run so API/bot are not mid-request when binaries swap.
+// ScheduleApply runs fleet apply (prepare→commit) via systemd-run so API/bot are not mid-request.
+// Control-only: ScheduleApplyControlOnly. Child uses apply-fleet (Phase C default).
 func ScheduleApply(tag string) error {
+	return scheduleApplyCmd(tag, "apply-fleet")
+}
+
+// ScheduleApplyControlOnly schedules legacy primary-only stack apply (no egress barrier).
+func ScheduleApplyControlOnly(tag string) error {
+	return scheduleApplyCmd(tag, "apply", "--control-only")
+}
+
+func scheduleApplyCmd(tag string, sub string, extraArgs ...string) error {
 	if ok, why := IsPinned(); ok {
 		return fmt.Errorf("stack pinned: %s", why)
 	}
@@ -1255,12 +1265,19 @@ func ScheduleApply(tag string) error {
 	if applyUnitRunning() {
 		return fmt.Errorf("apply unit %s still running", applyUnit)
 	}
-	// Do not take apply lock here — child `stack apply` owns the lock.
+	for _, a := range extraArgs {
+		if a == "" || strings.ContainsAny(a, " \t\r\n\"'`$") {
+			return fmt.Errorf("invalid schedule arg")
+		}
+	}
 	// Tag is positional $1 so it cannot break out of the shell script.
+	script := "sleep 2; /usr/local/bin/netductor stack " + sub
+	for _, a := range extraArgs {
+		script += " " + a
+	}
+	script += " \"$1\" >>/var/log/netductor-stack-apply.log 2>&1"
 	cmd := exec.Command("systemd-run", "--unit="+applyUnit, "--collect",
-		"/bin/bash", "-c",
-		`sleep 2; /usr/local/bin/netductor stack apply "$1" >>/var/log/netductor-stack-apply.log 2>&1`,
-		"netductor-stack-apply", tag)
+		"/bin/bash", "-c", script, "netductor-stack-apply", tag)
 	out, err := cmd.CombinedOutput()
 	if err != nil {
 		return fmt.Errorf("systemd-run: %w (%s)", err, strings.TrimSpace(string(out)))

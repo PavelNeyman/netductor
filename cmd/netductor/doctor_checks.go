@@ -412,6 +412,32 @@ func doctorRunChecks(h doctorHooks) {
 				doctorPrintln("OK   secondary hostname desire")
 				(*h.ok)++
 			}
+			// Phase C: control vs egress agent version skew
+			{
+				ctrl := strings.TrimPrefix(strings.TrimSpace(version.Release), "v")
+				if b, err := os.ReadFile("/etc/netductor/VERSION"); err == nil && strings.TrimSpace(string(b)) != "" {
+					ctrl = strings.TrimPrefix(strings.TrimSpace(string(b)), "v")
+				}
+				skew := 0
+				for _, d := range secondary.List() {
+					if !secondary.Online(d, 3*time.Minute) {
+						continue
+					}
+					av := strings.TrimPrefix(strings.TrimSpace(d.Version), "v")
+					if av == "" {
+						continue
+					}
+					if ctrl != "" && av != ctrl {
+						doctorPrintf("WARN version skew control=%s egress=%s id=%s\n", ctrl, av, d.ID)
+						(*h.warn)++
+						skew++
+					}
+				}
+				if skew == 0 {
+					doctorPrintln("OK   control/egress version aligned (online)")
+					(*h.ok)++
+				}
+			}
 			rows, issues, pref := vpn.MigrationEgressPreview()
 			if len(rows) > 0 {
 				doctorPrintf("OK   egress /sub candidates=%d preferred=%s\n", len(rows), pref)

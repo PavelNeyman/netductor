@@ -3,7 +3,6 @@ package main
 import (
 	"context"
 	"fmt"
-	"os/exec"
 	"strings"
 	"sync"
 	"time"
@@ -312,29 +311,37 @@ func handleVersionsCB(token string, chat int64, msgID int, data string) {
 			return
 		}
 		var lines []string
-		if pri {
-			if err := exec.Command("/usr/local/bin/netductor", "stack", "schedule", tag).Run(); err != nil {
-				lines = append(lines, "primary: ❌ "+err.Error())
+		// Phase C: primary+secondary → one fleet schedule (prepare→commit→queue S).
+		// Primary only → control-only schedule. Secondary only → queue upgrade (prefer prior prepare).
+		if pri && sec {
+			if err := stack.ScheduleApply(tag); err != nil {
+				lines = append(lines, "fleet: ❌ "+err.Error())
 			} else {
-				lines = append(lines, "primary: ⏳ scheduled "+tag)
+				lines = append(lines, "fleet: ⏳ prepare→commit scheduled "+tag)
 			}
-		}
-		if sec {
+		} else if pri {
+			if err := stack.ScheduleApplyControlOnly(tag); err != nil {
+				lines = append(lines, "control: ❌ "+err.Error())
+			} else {
+				lines = append(lines, "control-only: ⏳ scheduled "+tag)
+			}
+		} else if sec {
 			n := 0
+			ver := strings.TrimPrefix(tag, "v")
 			for _, d := range secondary.List() {
 				if secondary.Online(d, 2*time.Minute) {
-					if err := secondary.EnqueueCmd(d.ID, "upgrade:"+tag); err == nil {
+					if err := secondary.EnqueueCmd(d.ID, "upgrade:"+ver); err == nil {
 						n++
 					}
 				}
 			}
-			lines = append(lines, fmt.Sprintf("secondary: queued=%d %s", n, tag))
+			lines = append(lines, fmt.Sprintf("egress-only: queued upgrade=%d %s", n, tag))
 		}
 		body := "⬇️ <b>Apply</b>" + "\n" + "<pre>" + esc(strings.Join(lines, "\n")) + "</pre>"
 		if ru {
-			body += "\n<i>Не жать Apply повторно. Running — после health.</i>"
+			body += "\n<i>Не жать Apply повторно. Fleet: сначала prepare на всех, потом install.</i>"
 		} else {
-			body += "\n<i>Do not re-tap Apply. Running only after health.</i>"
+			body += "\n<i>Do not re-tap Apply. Fleet: prepare everywhere, then install.</i>"
 		}
 		reply(token, chat, msgID, body, versionsKeyboard())
 	case data == "m:migrate:status":
