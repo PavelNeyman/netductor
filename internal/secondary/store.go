@@ -402,18 +402,29 @@ func HeartbeatWithTLSIdentity(token string, in HeartbeatIn, tlsSerial string) (*
 			r.Devices[i].RecoveryFP = in.RecoveryFP
 		}
 		if in.CmdDone != "" {
-			if in.CmdDone == "ssh_keys" && in.CmdOK {
-				if err := integrity.CacheSecondaryKeys(r.Devices[i].ID, in.CmdLog); err != nil {
-					return nil, 0, fmt.Errorf("cache secondary SSH keys: %w", err)
+			// Late ack of a previous run while the same cmd was re-queued: do not
+			// overwrite LastCmd (would false-fail fleet waits with a fresh LastCmdAt).
+			staleWhilePending := false
+			for _, c := range r.Devices[i].PendingCmds {
+				if c == in.CmdDone {
+					staleWhilePending = true
+					break
 				}
 			}
-			r.Devices[i].LastCmd = in.CmdDone
-			r.Devices[i].LastCmdOK = in.CmdOK
-			r.Devices[i].LastCmdLog = in.CmdLog
-			r.Devices[i].LastCmdAt = time.Now().UTC()
-			// Clear sticky offsite-fail mark so doctor/TG stop nagging after late ack.
-			if in.CmdOK && strings.HasPrefix(in.CmdDone, "backup_pull") && strings.Contains(in.CmdLog, "key=ok") {
-				_ = os.Remove(filepath.Join(paths.StateDir(), "backup_offsite_fail"))
+			if !staleWhilePending {
+				if in.CmdDone == "ssh_keys" && in.CmdOK {
+					if err := integrity.CacheSecondaryKeys(r.Devices[i].ID, in.CmdLog); err != nil {
+						return nil, 0, fmt.Errorf("cache secondary SSH keys: %w", err)
+					}
+				}
+				r.Devices[i].LastCmd = in.CmdDone
+				r.Devices[i].LastCmdOK = in.CmdOK
+				r.Devices[i].LastCmdLog = in.CmdLog
+				r.Devices[i].LastCmdAt = time.Now().UTC()
+				// Clear sticky offsite-fail mark so doctor/TG stop nagging after late ack.
+				if in.CmdOK && strings.HasPrefix(in.CmdDone, "backup_pull") && strings.Contains(in.CmdLog, "key=ok") {
+					_ = os.Remove(filepath.Join(paths.StateDir(), "backup_offsite_fail"))
+				}
 			}
 		}
 		now := time.Now().UTC()
