@@ -318,7 +318,8 @@ func ensureSingBoxPinAfterCommit() error {
 }
 
 
-// WaitSecondaryUpgrades polls until all online secondaries report LastCmd upgrade:vX ok or timeout.
+// WaitSecondaryUpgrades polls until every registered secondary reports LastCmd upgrade:vX ok or timeout.
+// Offline nodes count as pending (not success) — avoids false OK during agent restart/outage.
 func WaitSecondaryUpgrades(tag string, timeout time.Duration) error {
 	tag = NormalizeTag(tag)
 	ver := strings.TrimPrefix(tag, "v")
@@ -332,31 +333,32 @@ func WaitSecondaryUpgrades(tag string, timeout time.Duration) error {
 		if len(devs) == 0 {
 			return nil
 		}
-		pending, failed := 0, 0
+		pending, failed, done := 0, 0, 0
 		for _, d := range devs {
-			if !secondary.Online(d, 3*time.Minute) {
+			lc := strings.TrimSpace(d.LastCmd)
+			log := d.LastCmdLog
+			okDone := (lc == prefix || strings.HasPrefix(lc, prefix)) && d.LastCmdOK &&
+				(strings.Contains(log, "DONE v"+ver) || strings.Contains(log, "DONE v"+tag))
+			if okDone {
+				done++
 				continue
 			}
-			lc := strings.TrimSpace(d.LastCmd)
-			if lc == prefix || strings.HasPrefix(lc, prefix) {
-				if d.LastCmdOK && (strings.Contains(d.LastCmdLog, "DONE v"+ver) || strings.Contains(d.LastCmdLog, "DONE v"+tag)) {
-					continue
-				}
-				if !d.LastCmdOK {
-					failed++
-					continue
-				}
+			if (lc == prefix || strings.HasPrefix(lc, prefix)) && !d.LastCmdOK && d.LastCmd != "" {
+				// Failed report for this upgrade attempt (LastCmd matches).
+				failed++
+				continue
 			}
+			// Not done: still queued, in progress, offline, or last cmd is unrelated.
 			pending++
 		}
 		if failed > 0 {
 			return fmt.Errorf("secondary upgrade failed on %d node(s)", failed)
 		}
-		if pending == 0 {
+		if pending == 0 && done == len(devs) {
 			return nil
 		}
 		if time.Now().After(deadline) {
-			return fmt.Errorf("timeout waiting secondary upgrade (%d pending)", pending)
+			return fmt.Errorf("timeout waiting secondary upgrade (done=%d pending=%d total=%d)", done, pending, len(devs))
 		}
 		time.Sleep(5 * time.Second)
 	}

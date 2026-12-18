@@ -178,9 +178,10 @@ func UpdateFileHashes(paths []string) error {
 	var m Manifest
 	err := statefile.LoadJSON(manifestPath(), &m)
 	if statefile.IsNotExist(err) {
-		return WriteManifest()
-	}
-	if err != nil {
+		// Narrow bootstrap: only listed paths — do not snapshot the whole host
+		// (avoids silently accepting unrelated drifts on first pin).
+		m = Manifest{Files: map[string]string{}}
+	} else if err != nil {
 		return err
 	}
 	if m.Files == nil {

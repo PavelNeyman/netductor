@@ -880,11 +880,15 @@ func secondaryPrepare(tag string) (bool, string) {
 	fullTag := "v" + tag
 	stageRoot := filepath.Join(paths.StateDir(), "stage", fullTag)
 	readyFile := filepath.Join(stageRoot, "ready.json")
-	// Idempotent: already ready for this tag.
+	// Idempotent: ready.json + staged binary still present.
+	stableCached := filepath.Join(stageRoot, "netductor")
 	if b, err := os.ReadFile(readyFile); err == nil {
 		if strings.Contains(string(b), `"state": "ready"`) || strings.Contains(string(b), `"state":"ready"`) {
-			log.WriteString("prepare ready (cached) tag=" + fullTag + " state=ready\n")
-			return true, log.String()
+			if st, err := os.Stat(stableCached); err == nil && st.Mode().IsRegular() && st.Size() > 1024 {
+				log.WriteString("prepare ready (cached) tag=" + fullTag + " state=ready\n")
+				return true, log.String()
+			}
+			log.WriteString("prepare cache invalid: ready without staged binary — re-download\n")
 		}
 	}
 	if err := os.MkdirAll(stageRoot, 0o700); err != nil {
@@ -1052,6 +1056,7 @@ func secondaryUpgrade(tag string) (bool, string) {
 			}
 		}
 	}
+		fromFleet := assetPath != ""
 	if assetPath == "" {
 		var err error
 		assetPath, err = download(nodeAsset)
@@ -1063,31 +1068,60 @@ func secondaryUpgrade(tag string) (bool, string) {
 	if st, err := os.Stat(assetPath); err != nil || st.Size() < 1000 {
 		return false, "downloaded node binary is missing or too small"
 	}
-	sumsPath, err := download("SHA256SUMS")
-	if err != nil {
-		return false, "refuse upgrade without SHA256SUMS: " + err.Error()
-	}
-	sums, err := os.ReadFile(sumsPath)
-	if err != nil {
-		return false, "read SHA256SUMS: " + err.Error()
-	}
-	want := ""
-	for _, line := range strings.Split(string(sums), "\n") {
-		fields := strings.Fields(line)
-		if len(fields) >= 2 && strings.TrimPrefix(strings.TrimPrefix(fields[1], "*"), "./") == nodeAsset {
-			want = fields[0]
-			break
-		}
-	}
-	if len(want) != 64 {
-		return false, "SHA256SUMS does not contain a valid checksum for " + nodeAsset
-	}
-	if _, err := hex.DecodeString(want); err != nil {
-		return false, "SHA256SUMS contains an invalid checksum for " + nodeAsset
-	}
 	got, err := fileSHA256HexPath(assetPath)
 	if err != nil {
-		return false, "hash downloaded binary: " + err.Error()
+		return false, "hash binary: " + err.Error()
+	}
+	want := ""
+	if fromFleet {
+		if b, err := os.ReadFile(fleetReady); err == nil {
+			var ready struct {
+				Paths map[string]string `json:"paths"`
+				SHAOK bool              `json:"sha_ok"`
+			}
+			if json.Unmarshal(b, &ready) == nil && ready.SHAOK {
+				if s := strings.TrimSpace(ready.Paths["netductor"]); len(s) == 64 {
+					want = s
+					log.WriteString("upgrade sha source=ready.json\n")
+				}
+			}
+		}
+		if want == "" {
+			if sums, err := os.ReadFile(filepath.Join(paths.StateDir(), "stage", "v"+tag, "SHA256SUMS")); err == nil {
+				for _, line := range strings.Split(string(sums), "\n") {
+					fields := strings.Fields(line)
+					if len(fields) >= 2 && strings.TrimPrefix(strings.TrimPrefix(fields[1], "*"), "./") == nodeAsset {
+						want = fields[0]
+						log.WriteString("upgrade sha source=stage SHA256SUMS\n")
+						break
+					}
+				}
+			}
+		}
+	}
+	if want == "" {
+		sumsPath, err := download("SHA256SUMS")
+		if err != nil {
+			return false, "refuse upgrade without SHA256SUMS: " + err.Error()
+		}
+		sums, err := os.ReadFile(sumsPath)
+		if err != nil {
+			return false, "read SHA256SUMS: " + err.Error()
+		}
+		for _, line := range strings.Split(string(sums), "\n") {
+			fields := strings.Fields(line)
+			if len(fields) >= 2 && strings.TrimPrefix(strings.TrimPrefix(fields[1], "*"), "./") == nodeAsset {
+				want = fields[0]
+				break
+			}
+		}
+		log.WriteString("upgrade sha source=github SHA256SUMS\n")
+	}
+	if len(want) != 64 {
+		return false, "no valid checksum for " + nodeAsset
+	}
+	if _, err := hex.DecodeString(want); err != nil {
+		return false, "invalid checksum for " + nodeAsset
 	}
 	if !strings.EqualFold(got, want) {
 		return false, fmt.Sprintf("SHA256 mismatch for %s: got %s want %s", nodeAsset, got, want)
