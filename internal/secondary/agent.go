@@ -1172,6 +1172,16 @@ func secondaryUpgrade(tag string) (bool, string) {
 		return restorePrevious(fmt.Sprintf("sing-box restart failed: %v %s", err, strings.TrimSpace(string(out))))
 	}
 	log.WriteString("sing-box restart ok\n")
+	// Pin plane after ND binary live: align sing-box to code pin.
+	if out, err := exec.Command(dest, "install", "singbox-bin").CombinedOutput(); err != nil {
+		log.WriteString("sing-box pin warn: " + strings.TrimSpace(string(out)) + " " + err.Error() + "\n")
+	} else {
+		log.Write(out)
+		log.WriteString("sing-box pin ok\n")
+		_ = exec.Command("/usr/local/bin/sing-box", "check", "-c", "/usr/local/etc/sing-box/config.json").Run()
+		_ = exec.Command("systemctl", "restart", "sing-box").Run()
+		_ = integrity.UpdateFileHashes([]string{"/usr/local/bin/sing-box"})
+	}
 	// Report command completion to core before restarting this agent process.
 	go func() {
 		time.Sleep(5 * time.Second)

@@ -164,6 +164,8 @@ netductor stack apply   vX.Y.Z   # = prepare + commit under strict policy (one s
 
 ### Phase D — Pins in train
 
+**Partial (2026-12-18):** after control commit / primary-only apply — `InstallSingBoxBinaryOnly` + check/restart + narrow integrity; after egress `upgrade:vX` — same via `install singbox-bin`. `--skip-pins` escape. No separate apply-fleet CLI (only `stack apply`).
+
 1. Release pin list consumed by prepare (stage sing-box tarball) and commit (diff install).  
 2. Reuse binary-only + check + prev rollback from current pin path.  
 3. TG 📦 remains force/repair, not primary path.  

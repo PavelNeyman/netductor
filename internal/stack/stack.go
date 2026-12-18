@@ -700,7 +700,7 @@ func printSecondaryUpgradeHint(tag string) {
 		return
 	}
 	fmt.Fprintln(os.Stderr, "")
-	fmt.Fprintln(os.Stderr, "NOTE: control-only apply — egress not in this train. Prefer: stack apply / apply-fleet")
+	fmt.Fprintln(os.Stderr, "NOTE: control-only apply — egress not in this train. Prefer: stack apply (default fleet)")
 	fmt.Fprintf(os.Stderr, "Manual secondary upgrade to v%s:\n", tag)
 	devs := secondary.List()
 	if len(devs) == 0 {
@@ -1233,9 +1233,9 @@ WantedBy=timers.target
 }
 
 // ScheduleApply runs fleet apply (prepare→commit) via systemd-run so API/bot are not mid-request.
-// Control-only: ScheduleApplyControlOnly. Child uses apply-fleet (Phase C default).
+// Control-only: ScheduleApplyControlOnly. Child uses stack apply (default fleet).
 func ScheduleApply(tag string) error {
-	return scheduleApplyCmd(tag, "apply-fleet")
+	return scheduleApplyCmd(tag, "apply")
 }
 
 // ScheduleApplyControlOnly schedules legacy primary-only stack apply (no egress barrier).

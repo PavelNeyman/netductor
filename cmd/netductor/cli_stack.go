@@ -20,9 +20,8 @@ func runStack(args []string) {
   netductor stack prepare [vX.Y.Z] [--wait]   # Phase A: stage+SHA, queue prepare on egress
   netductor stack prepare-status [vX.Y.Z] [--json]
   netductor stack commit [vX.Y.Z] [--control-only] [--no-backup]  # Phase B: install from stage
-  netductor stack apply-fleet [vX.Y.Z] [--no-backup]  # prepare --wait + commit
-  netductor stack apply [vX.Y.Z] [--dry-run] [--chain] [--control-only] [--no-backup]
-    default: fleet (prepare+commit) when secondaries registered; --control-only = primary only
+  netductor stack apply [vX.Y.Z] [--dry-run] [--chain] [--control-only] [--no-backup] [--skip-pins]
+    default: prepare→commit fleet when secondaries exist; --control-only = this node only
   netductor stack schedule [vX.Y.Z]
   netductor stack rollback | heal | promote
   netductor stack pin [reason] | unpin
@@ -100,12 +99,15 @@ func runStack(args []string) {
 		tag := ""
 		controlOnly := false
 		noBackup := false
+		skipPins := false
 		for _, a := range args[1:] {
 			switch a {
 			case "--control-only":
 				controlOnly = true
 			case "--no-backup":
 				noBackup = true
+			case "--skip-pins":
+				skipPins = true
 			default:
 				if !strings.HasPrefix(a, "-") && tag == "" {
 					tag = a
@@ -113,33 +115,11 @@ func runStack(args []string) {
 			}
 		}
 		if tag == "" {
-			fmt.Fprintln(os.Stderr, "usage: netductor stack commit vX.Y.Z [--control-only] [--no-backup]")
+			fmt.Fprintln(os.Stderr, "usage: netductor stack commit vX.Y.Z [--control-only] [--no-backup] [--skip-pins]")
 			os.Exit(2)
 		}
-		err := stack.CommitFromStage(tag, stack.CommitOpts{NoBackup: noBackup, SkipSecondaries: controlOnly})
+		err := stack.CommitFromStage(tag, stack.CommitOpts{NoBackup: noBackup, SkipSecondaries: controlOnly, SkipPins: skipPins})
 		if err != nil {
-			fmt.Fprintln(os.Stderr, err)
-			os.Exit(1)
-		}
-		installBashCompletionBestEffort()
-		return
-	case "apply-fleet":
-		tag := ""
-		noBackup := false
-		for _, a := range args[1:] {
-			if a == "--no-backup" {
-				noBackup = true
-				continue
-			}
-			if !strings.HasPrefix(a, "-") && tag == "" {
-				tag = a
-			}
-		}
-		if tag == "" {
-			fmt.Fprintln(os.Stderr, "usage: netductor stack apply-fleet vX.Y.Z [--no-backup]")
-			os.Exit(2)
-		}
-		if err := stack.ApplyFleet(tag, noBackup); err != nil {
 			fmt.Fprintln(os.Stderr, err)
 			os.Exit(1)
 		}
@@ -149,12 +129,15 @@ func runStack(args []string) {
 		tag := ""
 		controlOnly := false
 		noBackup := false
+		skipPins := false
 		for _, a := range args[1:] {
 			switch a {
 			case "--control-only":
 				controlOnly = true
 			case "--no-backup":
 				noBackup = true
+			case "--skip-pins":
+				skipPins = true
 			case "--chain", "--dry-run", "--json", "--help", "-h":
 				// handled via parseCLIOpts / o.*
 			default:
@@ -186,9 +169,9 @@ func runStack(args []string) {
 			err = stack.ApplyChain(tag)
 		} else if controlOnly {
 			err = stack.ApplyOpts(tag, noBackup)
+			// control-only does not run pin plane here (use install:singbox / next full apply)
 		} else {
-			// Phase C: default fleet when any secondary registered; else primary apply.
-			err = stack.ApplyDefault(tag, noBackup)
+			err = stack.ApplyDefault(tag, noBackup, skipPins)
 		}
 		if err != nil {
 			fmt.Fprintln(os.Stderr, err)

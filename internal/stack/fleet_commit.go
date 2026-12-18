@@ -20,9 +20,10 @@ import (
 
 // CommitOpts controls install-from-stage (Phase B).
 type CommitOpts struct {
-	NoBackup       bool
+	NoBackup        bool
 	SkipSecondaries bool // control-only
-	SkipReadyCheck bool // emergency: allow commit without ready.json (still needs staged files)
+	SkipReadyCheck  bool // emergency: allow commit without ready.json (still needs staged files)
+	SkipPins        bool // skip sing-box pin plane after ND install
 }
 
 // CommitFromStage installs control binaries from durable fleet stage, then queues
@@ -190,6 +191,13 @@ func CommitFromStage(tag string, opts CommitOpts) error {
 		fmt.Fprintln(os.Stderr, "warn: write integrity manifest:", err)
 	}
 
+	if !opts.SkipPins {
+		if err := ensureSingBoxPinAfterCommit(); err != nil {
+			fmt.Fprintln(os.Stderr, "warn: sing-box pin after commit:", err)
+			notify.AlertOnce("stack:pin-sb:"+tag, "⚠️ sing-box pin after commit: "+err.Error())
+		}
+	}
+
 	if !opts.SkipSecondaries {
 		queueSecondaryUpgrades(tag)
 		notify.AlertOnce("stack:commit-ok:"+tag, "✅ Stack commit <code>"+tag+"</code> (egress upgrade:v"+strings.TrimPrefix(tag, "v")+" queued)")
@@ -246,7 +254,7 @@ func postInstallHealth() []string {
 }
 
 // ApplyFleet is prepare (strict) + wait + commit. One-shot happy path.
-func ApplyFleet(tag string, noBackup bool) error {
+func ApplyFleet(tag string, noBackup bool, skipPins bool) error {
 	tag = NormalizeTag(tag)
 	rep, err := PrepareFleetStrict(tag)
 	if err != nil {
@@ -260,14 +268,44 @@ func ApplyFleet(tag string, noBackup bool) error {
 		}
 		fmt.Fprintln(os.Stderr, "prepare wait:", wrep.Detail)
 	}
-	return CommitFromStage(tag, CommitOpts{NoBackup: noBackup})
+	return CommitFromStage(tag, CommitOpts{NoBackup: noBackup, SkipPins: skipPins})
 }
 
-// ApplyDefault is Phase C product default: fleet barrier when secondaries exist,
-// otherwise primary-only ApplyOpts (same as historical single-node).
-func ApplyDefault(tag string, noBackup bool) error {
+// ApplyDefault: fleet when secondaries exist, else primary-only ApplyOpts.
+func ApplyDefault(tag string, noBackup bool, skipPins bool) error {
 	if len(secondary.List()) == 0 {
-		return ApplyOpts(tag, noBackup)
+		err := ApplyOpts(tag, noBackup)
+		if err != nil {
+			return err
+		}
+		if !skipPins {
+			if perr := ensureSingBoxPinAfterCommit(); perr != nil {
+				fmt.Fprintln(os.Stderr, "warn: sing-box pin after apply:", perr)
+			}
+		}
+		return nil
 	}
-	return ApplyFleet(tag, noBackup)
+	return ApplyFleet(tag, noBackup, skipPins)
+}
+
+func ensureSingBoxPinAfterCommit() error {
+	fmt.Fprintln(os.Stderr, "stack commit: sing-box pin plane")
+	if err := install.InstallSingBoxBinaryOnly(); err != nil {
+		return err
+	}
+	cfg := "/usr/local/etc/sing-box/config.json"
+	if st, err := os.Stat(cfg); err == nil && st.Mode().IsRegular() {
+		if out, err := exec.Command("/usr/local/bin/sing-box", "check", "-c", cfg).CombinedOutput(); err != nil {
+			return fmt.Errorf("sing-box check: %v %s", err, strings.TrimSpace(string(out)))
+		}
+	}
+	_ = exec.Command("systemctl", "restart", "sing-box").Run()
+	if out, err := exec.Command("systemctl", "is-active", "sing-box").CombinedOutput(); err != nil || strings.TrimSpace(string(out)) != "active" {
+		return fmt.Errorf("sing-box not active after pin: %s", strings.TrimSpace(string(out)))
+	}
+	if err := integrity.UpdateFileHashes([]string{"/usr/local/bin/sing-box"}); err != nil {
+		return fmt.Errorf("integrity sing-box: %w", err)
+	}
+	fmt.Fprintln(os.Stderr, "stack commit: sing-box at pin, integrity updated")
+	return nil
 }
