@@ -1207,13 +1207,27 @@ func secondaryUpgrade(tag string) (bool, string) {
 	}
 	log.WriteString("sing-box restart ok\n")
 	// Pin plane after ND binary live: align sing-box to code pin.
+	beforeSB := ""
+	if vout, err := exec.Command("/usr/local/bin/sing-box", "version").CombinedOutput(); err == nil {
+		beforeSB = strings.TrimSpace(string(vout))
+	}
 	if out, err := exec.Command(dest, "install", "singbox-bin").CombinedOutput(); err != nil {
 		log.WriteString("sing-box pin warn: " + strings.TrimSpace(string(out)) + " " + err.Error() + "\n")
 	} else {
 		log.Write(out)
 		log.WriteString("sing-box pin ok\n")
+		afterSB := ""
+		if vout, err := exec.Command("/usr/local/bin/sing-box", "version").CombinedOutput(); err == nil {
+			afterSB = strings.TrimSpace(string(vout))
+		}
 		_ = exec.Command("/usr/local/bin/sing-box", "check", "-c", "/usr/local/etc/sing-box/config.json").Run()
-		_ = exec.Command("systemctl", "restart", "sing-box").Run()
+		// Skip extra restart when pin was no-op (already at pin after post-upgrade restart).
+		if afterSB != "" && afterSB != beforeSB {
+			_ = exec.Command("systemctl", "restart", "sing-box").Run()
+			log.WriteString("sing-box restarted after pin version change\n")
+		} else {
+			log.WriteString("sing-box pin: version unchanged — skip extra restart\n")
+		}
 		_ = integrity.UpdateFileHashes([]string{"/usr/local/bin/sing-box"})
 	}
 	// Drop fleet stage for this tag (prepare artifacts no longer needed).

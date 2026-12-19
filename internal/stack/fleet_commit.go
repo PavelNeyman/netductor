@@ -405,7 +405,7 @@ func WaitSecondaryUpgrades(tag string, timeout time.Duration, after time.Time, e
 				continue
 			}
 			okDone := (lc == prefix || strings.HasPrefix(lc, prefix)) && d.LastCmdOK &&
-				(strings.Contains(log, "DONE v"+ver) || strings.Contains(log, "DONE v"+tag))
+				strings.Contains(log, "DONE v"+ver)
 			if okDone {
 				done++
 				continue
