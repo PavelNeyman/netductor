@@ -80,22 +80,33 @@ func CommitFromStage(tag string, opts CommitOpts) error {
 		saveCurrent(tag)
 		_ = integrity.WriteManifest()
 		_ = install.EnsureHostBaseline(firewall.DetectRole())
+		var fleetErr error
 		if !opts.SkipPins {
 			if err := ensureSingBoxPinAfterCommit(); err != nil {
-				fmt.Fprintln(os.Stderr, "warn: sing-box pin after commit:", err)
+				fmt.Fprintln(os.Stderr, "sing-box pin after commit:", err)
 				notify.AlertOnce("stack:pin-sb:"+tag, "⚠️ sing-box pin after commit: "+err.Error())
+				fleetErr = fmt.Errorf("sing-box pin: %w", err)
 			}
 		}
 		if !opts.SkipSecondaries {
 			queuedAt, ids := queueSecondaryUpgrades(tag)
 			if len(ids) == 0 {
-				fmt.Fprintln(os.Stderr, "warn: no online secondaries queued for upgrade")
+				fmt.Fprintln(os.Stderr, "no online secondaries queued for upgrade")
+				if fleetErr == nil {
+					fleetErr = fmt.Errorf("no online secondaries queued for upgrade")
+				}
 			} else if err := WaitSecondaryUpgrades(tag, 20*time.Minute, queuedAt, ids); err != nil {
-				fmt.Fprintln(os.Stderr, "warn: secondary upgrade wait:", err)
+				fmt.Fprintln(os.Stderr, "secondary upgrade wait:", err)
 				notify.AlertOnce("stack:commit-ok:"+tag, "✅ Control already <code>"+tag+"</code>; ⚠️ egress: "+err.Error())
-				applyOK = true
-				return nil
+				if fleetErr == nil {
+					fleetErr = fmt.Errorf("egress upgrade: %w", err)
+				}
 			}
+		}
+		if fleetErr != nil {
+			applyFail = fleetErr
+			applyOK = true
+			return fleetErr
 		}
 		applyOK = true
 		notify.AlertOnce("stack:commit-ok:"+tag, "✅ Stack already at <code>"+tag+"</code> (metadata + egress/pin)")
@@ -205,28 +216,36 @@ func CommitFromStage(tag string, opts CommitOpts) error {
 		fmt.Fprintln(os.Stderr, "warn: write integrity manifest:", err)
 	}
 
+	var fleetErr error
 	if !opts.SkipPins {
 		if err := ensureSingBoxPinAfterCommit(); err != nil {
-			fmt.Fprintln(os.Stderr, "warn: sing-box pin after commit:", err)
+			fmt.Fprintln(os.Stderr, "sing-box pin after commit:", err)
 			notify.AlertOnce("stack:pin-sb:"+tag, "⚠️ sing-box pin after commit: "+err.Error())
+			fleetErr = fmt.Errorf("sing-box pin: %w", err)
 		}
 	}
 
 	if !opts.SkipSecondaries {
 		queuedAt, ids := queueSecondaryUpgrades(tag)
 		if len(ids) == 0 {
-			fmt.Fprintln(os.Stderr, "warn: no online secondaries queued for upgrade")
+			fmt.Fprintln(os.Stderr, "no online secondaries queued for upgrade")
 			notify.AlertOnce("stack:commit-ok:"+tag, "✅ Control <code>"+tag+"</code> committed; ⚠️ no online egress queued")
+			if fleetErr == nil {
+				fleetErr = fmt.Errorf("no online secondaries queued for upgrade")
+			}
 		} else {
 			fmt.Fprintln(os.Stderr, "stack commit: waiting secondary upgrades…")
 			if err := WaitSecondaryUpgrades(tag, 20*time.Minute, queuedAt, ids); err != nil {
-				fmt.Fprintln(os.Stderr, "warn: secondary upgrade wait:", err)
+				fmt.Fprintln(os.Stderr, "secondary upgrade wait:", err)
 				notify.AlertOnce("stack:commit-ok:"+tag, "✅ Control <code>"+tag+"</code> committed; ⚠️ egress: "+err.Error())
-			} else {
+				if fleetErr == nil {
+					fleetErr = fmt.Errorf("egress upgrade: %w", err)
+				}
+			} else if fleetErr == nil {
 				notify.AlertOnce("stack:commit-ok:"+tag, "✅ Fleet commit <code>"+tag+"</code> (control + egress)")
 			}
 		}
-	} else {
+	} else if fleetErr == nil {
 		notify.AlertOnce("stack:commit-ok:"+tag, "✅ Stack commit <code>"+tag+"</code> (control-only)")
 		printSecondaryUpgradeHint(tag)
 	}
@@ -245,6 +264,12 @@ func CommitFromStage(tag string, opts CommitOpts) error {
 	// Drop durable fleet stage for this tag after successful control commit (egress has own stage).
 	_ = os.RemoveAll(StageDir(tag))
 	_ = PruneStages("", 48*time.Hour)
+	// ND pair is live; still surface pin/S failure to caller (CLI non-zero).
+	if fleetErr != nil {
+		applyFail = fleetErr
+		applyOK = true
+		return fleetErr
+	}
 	applyOK = true
 	return nil
 }
@@ -293,7 +318,7 @@ func ApplyFleet(tag string, noBackup bool, skipPins bool) error {
 	}
 	fmt.Fprintf(os.Stderr, "prepare: %s\n", rep.Detail)
 	if len(rep.Targets) > 0 {
-		wrep, werr := WaitPrepareEgress(tag, 15*time.Minute, rep.QueuedAt)
+		wrep, werr := WaitPrepareEgress(tag, 15*time.Minute, rep.QueuedAt, rep.QueuedIDs)
 		if werr != nil {
 			return fmt.Errorf("prepare wait: %w (%s)", werr, wrep.Detail)
 		}
