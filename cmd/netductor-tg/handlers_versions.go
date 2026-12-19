@@ -18,7 +18,7 @@ import (
 // versionSelect holds operator multi-select for apply (in-memory, primary session).
 var (
 	verSelMu sync.Mutex
-	verSel   = map[string]bool{"primary": true, "secondary": false}
+	verSel   = map[string]bool{"primary": true, "secondary": true} // fleet default; UI no longer toggles
 )
 
 func verSelGet() (pri, sec bool) {
@@ -52,15 +52,13 @@ func formatVersionsHTML(force bool) string {
 	nl := string([]byte{10})
 	d := fleet.Build()
 	st := stack.Collect()
-	pri, sec := verSelGet()
-
 	var b strings.Builder
 	if ru {
 		b.WriteString("🔄 <b>Версии</b>" + nl)
-		b.WriteString("<i>легенда: 🟢 актуально · 🆕 новее · ✅/⬜ выбор для Apply</i>" + nl + nl)
+		b.WriteString("<i>легенда: 🟢 актуально · 🆕 новее · Apply = весь флот</i>" + nl + nl)
 	} else {
 		b.WriteString("🔄 <b>Versions</b>" + nl)
-		b.WriteString("<i>legend: 🟢 current · 🆕 newer · ✅/⬜ select for Apply</i>" + nl + nl)
+		b.WriteString("<i>legend: 🟢 current · 🆕 newer · Apply = full fleet</i>" + nl + nl)
 	}
 
 	latest := ""
@@ -78,7 +76,7 @@ func formatVersionsHTML(force bool) string {
 	}
 
 	b.WriteString("<table bordered striped compact>" + nl)
-	b.WriteString("<tr><th>#</th><th>node</th><th>now</th><th>latest</th><th>sel</th></tr>" + nl)
+	b.WriteString("<tr><th>#</th><th>node</th><th>now</th><th>latest</th></tr>" + nl)
 	local := d.PrimaryVersion
 	if local == "" {
 		local = ndver.Running()
@@ -87,8 +85,8 @@ func formatVersionsHTML(force bool) string {
 	if latest != "" && ndupdate.Newer(latest, local) {
 		stIcon = "🆕"
 	}
-	b.WriteString(fmt.Sprintf("<tr><td>1</td><td>primary</td><td><code>%s</code> %s</td><td><code>%s</code></td><td>%s</td></tr>"+nl,
-		esc(local), stIcon, esc(orDash(latest)), mark(pri)))
+	b.WriteString(fmt.Sprintf("<tr><td>1</td><td>primary</td><td><code>%s</code> %s</td><td><code>%s</code></td></tr>"+nl,
+		esc(local), stIcon, esc(orDash(latest))))
 
 	secVer := "—"
 	secOnline := false
@@ -117,8 +115,8 @@ func formatVersionsHTML(force bool) string {
 	if !secOnline && secVer != "—" {
 		st2 = "🔴"
 	}
-	b.WriteString(fmt.Sprintf("<tr><td>2</td><td>secondary</td><td><code>%s</code> %s</td><td><code>%s</code></td><td>%s</td></tr>"+nl,
-		esc(secVer), st2, esc(orDash(latest)), mark(sec)))
+	b.WriteString(fmt.Sprintf("<tr><td>2</td><td>secondary</td><td><code>%s</code> %s</td><td><code>%s</code></td></tr>"+nl,
+		esc(secVer), st2, esc(orDash(latest))))
 	b.WriteString("</table>" + nl + nl)
 
 	// stack summary one line
@@ -143,21 +141,9 @@ func formatVersionsHTML(force bool) string {
 	b.WriteString(formatUpdateJobsSnippet(ru, nl))
 	b.WriteString("<i>" + T("ver_apply_hint") + "</i>" + nl)
 
-	// body buttons
+	// One Apply = full fleet (control + online egress). Control-only: CLI --control-only.
 	b.WriteString(`<tg-button-row align="left">`)
-	b.WriteString(`<tg-button type="callback_data" data="m:ver:toggle:primary">1 primary</tg-button>`)
-	b.WriteString(`<tg-button type="callback_data" data="m:ver:toggle:secondary">2 secondary</tg-button>`)
-	b.WriteString(`</tg-button-row>`)
-	b.WriteString(`<tg-button-row align="left">`)
-	if ru {
-		b.WriteString(`<tg-button type="callback_data" data="m:ver:all">✅ все</tg-button>`)
-		b.WriteString(`<tg-button type="callback_data" data="m:ver:none">⬜ сброс</tg-button>`)
-		b.WriteString(`<tg-button type="callback_data" style="primary" data="m:ver:apply">⬇️ Apply</tg-button>`)
-	} else {
-		b.WriteString(`<tg-button type="callback_data" data="m:ver:all">✅ all</tg-button>`)
-		b.WriteString(`<tg-button type="callback_data" data="m:ver:none">⬜ none</tg-button>`)
-		b.WriteString(`<tg-button type="callback_data" style="primary" data="m:ver:apply">⬇️ Apply</tg-button>`)
-	}
+	b.WriteString(`<tg-button type="callback_data" style="primary" data="m:ver:apply">⬇️ Apply</tg-button>`)
 	b.WriteString(`</tg-button-row>`)
 	b.WriteString(`<tg-button-row align="left">`)
 	if ru {
@@ -260,26 +246,9 @@ func handleVersionsCB(token string, chat int64, msgID int, data string) {
 			return
 		}
 		reply(token, chat, msgID, formatVersionsHTML(false), versionsKeyboard())
-	case data == "m:ver:toggle:primary":
-		verSelToggle("primary")
-		reply(token, chat, msgID, formatVersionsHTML(false), versionsKeyboard())
-	case data == "m:ver:toggle:secondary":
-		verSelToggle("secondary")
-		reply(token, chat, msgID, formatVersionsHTML(false), versionsKeyboard())
-	case data == "m:ver:all":
-		verSelSetAll(true)
-		reply(token, chat, msgID, formatVersionsHTML(false), versionsKeyboard())
-	case data == "m:ver:none":
-		verSelSetAll(false)
-		reply(token, chat, msgID, formatVersionsHTML(false), versionsKeyboard())
-	case data == "m:ver:jobs":
+					case data == "m:ver:jobs":
 		reply(token, chat, msgID, formatVersionsHTML(false), versionsKeyboard())
 	case data == "m:ver:apply":
-		pri, sec := verSelGet()
-		if !pri && !sec {
-			reply(token, chat, msgID, "❌ "+T("ver_nothing"), versionsKeyboard())
-			return
-		}
 		if j, ok := ndupdate.DefaultHostRegistry.Get(ndupdate.ComponentNode, "local"); ok {
 			switch j.State {
 			case ndupdate.StateSucceeded, ndupdate.StateFailed, ndupdate.StateRolledBack, ndupdate.StateCancelled, ndupdate.StateIdle:
@@ -294,12 +263,10 @@ func handleVersionsCB(token string, chat int64, msgID int, data string) {
 			return
 		}
 		msg := "⬇️ " + T("ver_confirm") + " <code>" + esc(tag) + "</code>?"
-		if pri && sec {
-			if ru {
-				msg += "\n\n<i>Флот: prepare -> install control -> egress -> pin sing-box.</i>"
-			} else {
-				msg += "\n\n<i>Fleet: prepare -> install control -> egress -> sing-box pin.</i>"
-			}
+		if ru {
+			msg += "\n\n<i>Флот: prepare → control → egress → pin sing-box.\nТолько control: CLI <code>stack apply --control-only</code>.</i>"
+		} else {
+			msg += "\n\n<i>Fleet: prepare → control → egress → sing-box pin.\nControl-only: CLI <code>stack apply --control-only</code>.</i>"
 		}
 		kb := map[string]any{"inline_keyboard": [][]map[string]any{
 			{btn("✅ "+tag, "m:ver:apply:go:"+tag, "primary")},
@@ -312,43 +279,17 @@ func handleVersionsCB(token string, chat int64, msgID int, data string) {
 			reply(token, chat, msgID, "❌ "+T("ver_bad_tag"), versionsKeyboard())
 			return
 		}
-		pri, sec := verSelGet()
-		if !pri && !sec {
-			reply(token, chat, msgID, "❌ "+T("ver_nothing"), versionsKeyboard())
-			return
-		}
 		var lines []string
-		// Phase C: primary+secondary → one fleet schedule (prepare→commit→queue S).
-		// Primary only → control-only schedule. Secondary only → queue upgrade (prefer prior prepare).
-		if pri && sec {
-			if err := stack.ScheduleApply(tag); err != nil {
-				lines = append(lines, "fleet: ❌ "+err.Error())
-			} else {
-				lines = append(lines, "fleet: ⏳ prepare→commit scheduled "+tag)
-			}
-		} else if pri {
-			if err := stack.ScheduleApplyControlOnly(tag); err != nil {
-				lines = append(lines, "control: ❌ "+err.Error())
-			} else {
-				lines = append(lines, "control-only: ⏳ scheduled "+tag)
-			}
-		} else if sec {
-			n := 0
-			ver := strings.TrimPrefix(tag, "v")
-			for _, d := range secondary.List() {
-				if secondary.Online(d, 2*time.Minute) {
-					if err := secondary.EnqueueCmd(d.ID, "upgrade:"+ver); err == nil {
-						n++
-					}
-				}
-			}
-			lines = append(lines, fmt.Sprintf("egress-only: queued upgrade=%d %s", n, tag))
+		if err := stack.ScheduleApply(tag); err != nil {
+			lines = append(lines, "fleet: ❌ "+err.Error())
+		} else {
+			lines = append(lines, "fleet: ⏳ prepare→commit scheduled "+tag)
 		}
 		body := "⬇️ <b>Apply</b>" + "\n" + "<pre>" + esc(strings.Join(lines, "\n")) + "</pre>"
 		if ru {
-			body += "\n<i>Не жать Apply повторно. Fleet: сначала prepare на всех, потом install.</i>"
+			body += "\n<i>Не жать Apply повторно. Обновляется весь флот (online egress).</i>"
 		} else {
-			body += "\n<i>Do not re-tap Apply. Fleet: prepare everywhere, then install.</i>"
+			body += "\n<i>Do not re-tap Apply. Full fleet (online egress).</i>"
 		}
 		reply(token, chat, msgID, body, versionsKeyboard())
 	case data == "m:migrate:status":

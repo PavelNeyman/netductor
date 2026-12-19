@@ -1,7 +1,6 @@
 package main
 
 import (
-	"context"
 	"encoding/json"
 	"fmt"
 	"os"
@@ -18,6 +17,7 @@ import (
 	"github.com/PavelNeyman/netductor/internal/metrics"
 	"github.com/PavelNeyman/netductor/internal/notify"
 	"github.com/PavelNeyman/netductor/internal/secondary"
+	"github.com/PavelNeyman/netductor/internal/stack"
 	"github.com/PavelNeyman/netductor/internal/sites"
 	ndupdate "github.com/PavelNeyman/netductor/internal/update"
 	ndver "github.com/PavelNeyman/netductor/internal/version"
@@ -385,10 +385,9 @@ func appLines(s string) string {
 }
 
 func buildAppUpdates(seg string) (string, error) {
-	// Parity with classic m:updates → Versions hub (primary/secondary select + apply).
+	// Status + single Apply (full fleet). Control-only remains CLI --control-only.
 	_ = seg
 	d := fleet.Build()
-	pri, secOn := verSelGet()
 	latest := d.LatestRelease
 	if latest == "" {
 		if tag, err := ndupdate.LatestReleaseTag(); err == nil {
@@ -399,22 +398,12 @@ func buildAppUpdates(seg string) (string, error) {
 	if local == "" {
 		local = ndver.Running()
 	}
-	priMark := "⬜"
-	if pri {
-		priMark = "✅"
-	}
-	secMark := "⬜"
-	if secOn {
-		secMark = "✅"
-	}
 	priIcon := "🟢"
 	if latest != "" && ndupdate.Newer(latest, local) {
 		priIcon = "🆕"
 	}
-	secVer := "—"
-	secOnline := false
 	var lines []string
-	lines = append(lines, fmt.Sprintf("primary  %s %s  latest %s  %s", local, priIcon, orDash(latest), priMark))
+	lines = append(lines, fmt.Sprintf("primary  %s %s  latest %s", local, priIcon, orDash(latest)))
 	for i, s := range d.Secondaries {
 		if i >= 8 {
 			break
@@ -427,12 +416,6 @@ func buildAppUpdates(seg string) (string, error) {
 		if ver == "" {
 			ver = "—"
 		}
-		if s.Online {
-			secOnline = true
-		}
-		if secVer == "—" && ver != "—" {
-			secVer = ver
-		}
 		stIcon := "🟢"
 		if latest != "" && ver != "—" && ndupdate.Newer(latest, ver) {
 			stIcon = "🆕"
@@ -440,27 +423,21 @@ func buildAppUpdates(seg string) (string, error) {
 		if !s.Online {
 			stIcon = "🔴"
 		}
-		lines = append(lines, fmt.Sprintf("sec %s  %s %s  %s", name, ver, stIcon, secMark))
+		lines = append(lines, fmt.Sprintf("sec %s  %s %s", name, ver, stIcon))
 	}
 	if len(d.Secondaries) == 0 {
-		lines = append(lines, fmt.Sprintf("secondary  %s  %s", secVer, secMark))
-		_ = secOnline
+		lines = append(lines, "secondary  —")
 	}
 	st := appState{
 		S: "updates", T: appTitle("Updates", "Обновления"),
 		Rows: [][2]string{
 			{appTitle("primary now", "primary сейчас"), local},
 			{appTitle("latest", "доступно"), orDash(latest)},
-			{appTitle("select P/S", "выбор P/S"), priMark + " / " + secMark},
 		},
 		Lines: strings.Join(lines, "\n"),
 		Nav:   []string{"stack", "tools"},
-		H:     appTitle("select targets then Apply", "выберите цели и Apply"),
+		H:     appTitle("Apply = full fleet", "Apply = весь флот"),
 		Btns: [][2]string{
-			{"vt_p", "Primary"},
-			{"vt_s", "Secondary"},
-			{"v_all", appTitle("All", "Все")},
-			{"v_none", appTitle("None", "Сброс")},
 			{"v_apply", appTitle("Apply", "Применить")},
 			{"v_ref", appTitle("Refresh", "Обновить")},
 		},
@@ -1358,42 +1335,6 @@ func handleAppAct(token string, q *widgetQuery, admin int64, act string) bool {
 
 	// Versions/Updates selection (parity with classic m:ver:*)
 	switch act {
-	case "vt_p":
-		verSelToggle("primary")
-		cd, err := buildAppUpdates("")
-		if err != nil {
-			answerWidgetQuery(token, q.ID, `{"err":"build"}`)
-			return true
-		}
-		appPushState(token, q, cd)
-		return true
-	case "vt_s":
-		verSelToggle("secondary")
-		cd, err := buildAppUpdates("")
-		if err != nil {
-			answerWidgetQuery(token, q.ID, `{"err":"build"}`)
-			return true
-		}
-		appPushState(token, q, cd)
-		return true
-	case "v_all":
-		verSelSetAll(true)
-		cd, err := buildAppUpdates("")
-		if err != nil {
-			answerWidgetQuery(token, q.ID, `{"err":"build"}`)
-			return true
-		}
-		appPushState(token, q, cd)
-		return true
-	case "v_none":
-		verSelSetAll(false)
-		cd, err := buildAppUpdates("")
-		if err != nil {
-			answerWidgetQuery(token, q.ID, `{"err":"build"}`)
-			return true
-		}
-		appPushState(token, q, cd)
-		return true
 	case "v_ref":
 		cd, err := buildAppUpdates("")
 		if err != nil {
@@ -1403,29 +1344,22 @@ func handleAppAct(token string, q *widgetQuery, admin int64, act string) bool {
 		appPushState(token, q, cd)
 		return true
 	case "v_apply":
-		pri, sec := verSelGet()
-		if !pri && !sec {
-			cd, _ := appMarshal(appState{S: "updates", T: appTitle("Updates", "Обновления"), B: appTitle("select primary and/or secondary", "выберите primary и/или secondary"), Btns: [][2]string{{"vt_p", "Primary"}, {"vt_s", "Secondary"}, {"v_all", appTitle("All", "Все")}, {"v_none", appTitle("None", "Сброс")}, {"v_apply", appTitle("Apply", "Применить")}, {"v_ref", appTitle("Refresh", "Обновить")}}})
-			appPushState(token, q, cd)
-			return true
-		}
 		tag, err := ndupdate.LatestReleaseTag()
 		if err != nil || tag == "" {
-			cd, _ := appMarshal(appState{S: "updates", T: "Updates", B: "no latest tag", Btns: [][2]string{{"v_ref", appTitle("Refresh", "Обновить")}, {"vt_p", "Primary"}, {"vt_s", "Secondary"}}})
+			cd, _ := appMarshal(appState{S: "updates", T: "Updates", B: "no latest tag", Btns: [][2]string{{"v_ref", appTitle("Refresh", "Обновить")}, {"v_apply", appTitle("Apply", "Применить")}}})
 			appPushState(token, q, cd)
 			return true
 		}
 		if !strings.HasPrefix(tag, "v") {
 			tag = "v" + tag
 		}
-		// M2: double-tap debounce — same tag within 2 minutes is a no-op.
 		vApplyMu.Lock()
 		if tag == vApplyLastTag && time.Since(vApplyLastAt) < 2*time.Minute {
 			vApplyMu.Unlock()
 			cd, _ := appMarshal(appState{
 				S: "updates", T: appTitle("Updates", "Обновления"),
 				B:     appTitle("already scheduled — wait", "уже запланировано — подождите"),
-				Lines: "tag " + tag, Btns: [][2]string{{"v_ref", appTitle("Refresh", "Обновить")}, {"vt_p", "Primary"}, {"vt_s", "Secondary"}},
+				Lines: "tag " + tag, Btns: [][2]string{{"v_ref", appTitle("Refresh", "Обновить")}, {"v_apply", appTitle("Apply", "Применить")}},
 			})
 			appPushState(token, q, cd)
 			return true
@@ -1434,36 +1368,21 @@ func handleAppAct(token string, q *widgetQuery, admin int64, act string) bool {
 		vApplyLastAt = time.Now()
 		vApplyMu.Unlock()
 		var lines []string
-		if pri {
-			ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
-			err := exec.CommandContext(ctx, "/usr/local/bin/netductor", "stack", "schedule", tag).Run()
-			cancel()
-			if err != nil {
-				lines = append(lines, "primary: schedule err "+err.Error())
-			} else {
-				lines = append(lines, "primary: scheduled "+tag)
-			}
-		}
-		if sec {
-			n := 0
-			for _, d := range secondary.List() {
-				if secondary.Online(d, 2*time.Minute) {
-					if err := secondary.EnqueueCmd(d.ID, "upgrade:"+tag); err == nil {
-						n++
-					}
-				}
-			}
-			lines = append(lines, fmt.Sprintf("secondary: queued=%d %s", n, tag))
+		if err := stack.ScheduleApply(tag); err != nil {
+			lines = append(lines, "fleet: "+err.Error())
+		} else {
+			lines = append(lines, "fleet: prepare→commit scheduled "+tag)
 		}
 		cd, _ := appMarshal(appState{
 			S: "updates", T: appTitle("Updates", "Обновления"),
 			Lines: strings.Join(lines, "\n"),
 			B:     appTitle("do not re-tap Apply", "не жмите Apply повторно"),
-			Btns:  [][2]string{{"v_ref", appTitle("Refresh", "Обновить")}, {"vt_p", appTitle("Primary", "Primary")}, {"vt_s", appTitle("Secondary", "Secondary")}},
+			Btns:  [][2]string{{"v_ref", appTitle("Refresh", "Обновить")}, {"v_apply", appTitle("Apply", "Применить")}},
 			Nav:   []string{"stack", "tools"},
 		})
 		appPushState(token, q, cd)
 		return true
+
 	}
 
 	// segment switch (updates hub etc.)
