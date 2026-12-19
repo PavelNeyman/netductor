@@ -346,24 +346,56 @@ func ApplyDefault(tag string, noBackup bool, skipPins bool) error {
 
 func ensureSingBoxPinAfterCommit() error {
 	fmt.Fprintln(os.Stderr, "stack commit: sing-box pin plane")
-	if err := install.InstallSingBoxBinaryOnly(); err != nil {
+	before := singBoxVersionLine()
+	// Prefer on-disk netductor so pin constants match the committed release, not the
+	// pre-upgrade process image that is still running stack apply/commit.
+	nd := "/usr/local/bin/netductor"
+	if st, err := os.Stat(nd); err == nil && st.Mode().IsRegular() {
+		cmd := exec.Command(nd, "install", "singbox-bin")
+		cmd.Stdout = os.Stdout
+		cmd.Stderr = os.Stderr
+		if err := cmd.Run(); err != nil {
+			return fmt.Errorf("install singbox-bin (on-disk netductor): %w", err)
+		}
+	} else if err := install.InstallSingBoxBinaryOnly(); err != nil {
 		return err
 	}
+	after := singBoxVersionLine()
 	cfg := "/usr/local/etc/sing-box/config.json"
 	if st, err := os.Stat(cfg); err == nil && st.Mode().IsRegular() {
 		if out, err := exec.Command("/usr/local/bin/sing-box", "check", "-c", cfg).CombinedOutput(); err != nil {
 			return fmt.Errorf("sing-box check: %v %s", err, strings.TrimSpace(string(out)))
 		}
 	}
-	_ = exec.Command("systemctl", "restart", "sing-box").Run()
-	if out, err := exec.Command("systemctl", "is-active", "sing-box").CombinedOutput(); err != nil || strings.TrimSpace(string(out)) != "active" {
-		return fmt.Errorf("sing-box not active after pin: %s", strings.TrimSpace(string(out)))
+	activeOut, _ := exec.Command("systemctl", "is-active", "sing-box").CombinedOutput()
+	active := strings.TrimSpace(string(activeOut)) == "active"
+	if before != after || !active {
+		_ = exec.Command("systemctl", "restart", "sing-box").Run()
+		if out, err := exec.Command("systemctl", "is-active", "sing-box").CombinedOutput(); err != nil || strings.TrimSpace(string(out)) != "active" {
+			return fmt.Errorf("sing-box not active after pin: %s", strings.TrimSpace(string(out)))
+		}
+	} else {
+		fmt.Fprintln(os.Stderr, "stack commit: sing-box pin unchanged, skip restart")
 	}
 	if err := integrity.UpdateFileHashes([]string{"/usr/local/bin/sing-box"}); err != nil {
 		return fmt.Errorf("integrity sing-box: %w", err)
 	}
 	fmt.Fprintln(os.Stderr, "stack commit: sing-box at pin, integrity updated")
 	return nil
+}
+
+func singBoxVersionLine() string {
+	out, err := exec.Command("/usr/local/bin/sing-box", "version").CombinedOutput()
+	if err != nil {
+		return ""
+	}
+	for _, line := range strings.Split(string(out), "\n") {
+		line = strings.TrimSpace(line)
+		if line != "" {
+			return line
+		}
+	}
+	return ""
 }
 
 

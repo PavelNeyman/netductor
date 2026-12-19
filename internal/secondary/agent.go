@@ -902,7 +902,11 @@ func secondaryPrepare(tag string) (bool, string) {
 	download := func(asset string) (string, error) {
 		dest := filepath.Join(stageRoot, asset)
 		url := base + asset
-		if err := download.Get(url, dest, download.Options{Timeout: 3 * time.Minute, FileMode: 0o755}); err == nil {
+		mode := os.FileMode(0)
+		if !strings.Contains(strings.ToUpper(asset), "SHA256") {
+			mode = 0o755
+		}
+		if err := download.Get(url, dest, download.Options{Timeout: 3 * time.Minute, FileMode: mode}); err == nil {
 			log.WriteString("prepare download source=go\n")
 		} else {
 			log.WriteString("prepare download go failed: " + err.Error() + "\n")
@@ -1028,7 +1032,11 @@ func secondaryUpgrade(tag string) (bool, string) {
 		dest := filepath.Join(stageDir, asset)
 		url := base + asset
 		// Prefer pure Go HTTPS (no curl/wget dependency on minimal images).
-		if err := download.Get(url, dest, download.Options{Timeout: 3 * time.Minute, FileMode: 0o755}); err == nil {
+		mode := os.FileMode(0)
+		if !strings.Contains(strings.ToUpper(asset), "SHA256") {
+			mode = 0o755
+		}
+		if err := download.Get(url, dest, download.Options{Timeout: 3 * time.Minute, FileMode: mode}); err == nil {
 			log.WriteString("download source=go url=" + url + "\n")
 		} else {
 			log.WriteString("download go failed: " + err.Error() + "\n")
