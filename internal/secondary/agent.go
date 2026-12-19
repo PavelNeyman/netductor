@@ -28,6 +28,7 @@ import (
 	"github.com/PavelNeyman/netductor/internal/aptguard"
 	"github.com/PavelNeyman/netductor/internal/integrity"
 	"github.com/PavelNeyman/netductor/internal/mtls"
+	"github.com/PavelNeyman/netductor/internal/download"
 	"github.com/PavelNeyman/netductor/internal/paths"
 	"github.com/PavelNeyman/netductor/internal/sbpin"
 	"github.com/PavelNeyman/netductor/internal/svcpaths"
@@ -901,15 +902,23 @@ func secondaryPrepare(tag string) (bool, string) {
 	download := func(asset string) (string, error) {
 		dest := filepath.Join(stageRoot, asset)
 		url := base + asset
-		cmd := exec.Command("curl", "-fL", "--proto", "=https", "--proto-redir", "=https", "--connect-timeout", "20", "--max-time", "180", "-o", dest, url)
-		out, err := cmd.CombinedOutput()
-		log.Write(out)
-		if err != nil {
-			cmd = exec.Command("wget", "--https-only", "--timeout=30", "--tries=2", "-O", dest, url)
-			out, err = cmd.CombinedOutput()
+		if err := download.Get(url, dest, download.Options{Timeout: 3 * time.Minute, FileMode: 0o755}); err == nil {
+			log.WriteString("prepare download source=go\n")
+		} else {
+			log.WriteString("prepare download go failed: " + err.Error() + "\n")
+			cmd := exec.Command("curl", "-fL", "--proto", "=https", "--proto-redir", "=https", "--connect-timeout", "20", "--max-time", "180", "-o", dest, url)
+			out, errCurl := cmd.CombinedOutput()
 			log.Write(out)
-			if err != nil {
-				return "", fmt.Errorf("%s: %v", asset, err)
+			if errCurl != nil {
+				if _, lookErr := exec.LookPath("wget"); lookErr != nil {
+					return "", fmt.Errorf("%s: go=%v curl=%v (wget not installed)", asset, err, errCurl)
+				}
+				cmd = exec.Command("wget", "--https-only", "--timeout=30", "--tries=2", "-O", dest, url)
+				out, errW := cmd.CombinedOutput()
+				log.Write(out)
+				if errW != nil {
+					return "", fmt.Errorf("%s: go=%v curl=%v wget=%v", asset, err, errCurl, errW)
+				}
 			}
 		}
 		st, err := os.Stat(dest)
@@ -1018,15 +1027,24 @@ func secondaryUpgrade(tag string) (bool, string) {
 	download := func(asset string) (string, error) {
 		dest := filepath.Join(stageDir, asset)
 		url := base + asset
-		cmd := exec.Command("curl", "-fL", "--proto", "=https", "--proto-redir", "=https", "--connect-timeout", "20", "--max-time", "180", "-o", dest, url)
-		out, err := cmd.CombinedOutput()
-		log.Write(out)
-		if err != nil {
-			cmd = exec.Command("wget", "--https-only", "--timeout=30", "--tries=2", "-O", dest, url)
-			out, err = cmd.CombinedOutput()
+		// Prefer pure Go HTTPS (no curl/wget dependency on minimal images).
+		if err := download.Get(url, dest, download.Options{Timeout: 3 * time.Minute, FileMode: 0o755}); err == nil {
+			log.WriteString("download source=go url=" + url + "\n")
+		} else {
+			log.WriteString("download go failed: " + err.Error() + "\n")
+			cmd := exec.Command("curl", "-fL", "--proto", "=https", "--proto-redir", "=https", "--connect-timeout", "20", "--max-time", "180", "-o", dest, url)
+			out, errCurl := cmd.CombinedOutput()
 			log.Write(out)
-			if err != nil {
-				return "", fmt.Errorf("download %s failed: %w", asset, err)
+			if errCurl != nil {
+				if _, lookErr := exec.LookPath("wget"); lookErr != nil {
+					return "", fmt.Errorf("download %s failed: go=%v curl=%v (wget not installed)", asset, err, errCurl)
+				}
+				cmd = exec.Command("wget", "--https-only", "--timeout=30", "--tries=2", "-O", dest, url)
+				out, errW := cmd.CombinedOutput()
+				log.Write(out)
+				if errW != nil {
+					return "", fmt.Errorf("download %s failed: go=%v curl=%v wget=%v", asset, err, errCurl, errW)
+				}
 			}
 		}
 		st, err := os.Stat(dest)
