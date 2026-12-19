@@ -4,7 +4,6 @@ import (
 	"context"
 	"fmt"
 	"strings"
-	"sync"
 	"time"
 
 	"github.com/PavelNeyman/netductor/internal/fleet"
@@ -14,38 +13,6 @@ import (
 	ndupdate "github.com/PavelNeyman/netductor/internal/update"
 	ndver "github.com/PavelNeyman/netductor/internal/version"
 )
-
-// versionSelect holds operator multi-select for apply (in-memory, primary session).
-var (
-	verSelMu sync.Mutex
-	verSel   = map[string]bool{"primary": true, "secondary": true} // fleet default; UI no longer toggles
-)
-
-func verSelGet() (pri, sec bool) {
-	verSelMu.Lock()
-	defer verSelMu.Unlock()
-	return verSel["primary"], verSel["secondary"]
-}
-
-func verSelToggle(key string) {
-	verSelMu.Lock()
-	defer verSelMu.Unlock()
-	verSel[key] = !verSel[key]
-}
-
-func verSelSetAll(on bool) {
-	verSelMu.Lock()
-	defer verSelMu.Unlock()
-	verSel["primary"] = on
-	verSel["secondary"] = on
-}
-
-func mark(on bool) string {
-	if on {
-		return "✅"
-	}
-	return "⬜"
-}
 
 func formatVersionsHTML(force bool) string {
 	ru := getLang() != "en"
