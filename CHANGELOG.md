@@ -1,3 +1,21 @@
+## 0.9.796
+
+### Added
+- **Fleet upgrade train:** `stack prepare` / stage+`ready.json`, default `stack apply` = prepare→commit on control then upgrade online secondaries (escape: `--control-only`).
+- Sing-box **pin plane** after ND install (control + secondary upgrade path).
+- Doctor WARN on control vs egress version skew.
+
+### Fixed
+- Wait only **queued** secondary IDs; ignore stale `LastCmd` / late `CmdDone` while same cmd pending.
+- Offline secondary ≠ success; hard-fail pin or egress wait (ND may already be live).
+- Control stage records real file SHA256; narrow integrity bootstrap on pin.
+- Skip redundant sing-box restart on secondary when pin version unchanged.
+- `ensureHostBaselineAfterInstall` via on-disk binary (unchanged contract, fleet path).
+
+### Notes
+- Secondary no longer needs a separate manual `upgrade:` for the happy path when online at apply time.
+- Pin remains **1.14.9**; in-process pin on control matches current pin until bumped.
+
 ## 0.9.795
 
 ### Fixed
