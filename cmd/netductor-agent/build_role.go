@@ -180,7 +180,18 @@ func buildClaimAndRun(client *http.Client, cfg config) error {
 	}
 	if ok {
 		distTGZ := filepath.Join(workDir, "dist.tgz")
-		_ = exec.Command("bash", "-lc", "cd '"+workDir+"' && tar -czf dist.tgz -C dist . 2>/dev/null || tar -czf dist.tgz outbin 2>/dev/null || true").Run()
+		// Pack without shell (H2): prefer dist/, else single outbin.
+		packed := false
+		if st, e := os.Stat(filepath.Join(workDir, "dist")); e == nil && st.IsDir() {
+			if err := exec.Command("tar", "-czf", distTGZ, "-C", filepath.Join(workDir, "dist"), ".").Run(); err == nil {
+				packed = true
+			}
+		}
+		if !packed {
+			if st, e := os.Stat(filepath.Join(workDir, "outbin")); e == nil && st.Mode().IsRegular() {
+				_ = exec.Command("tar", "-czf", distTGZ, "-C", workDir, "outbin").Run()
+			}
+		}
 		if st, e := os.Stat(distTGZ); e == nil && st.Size() > 0 {
 			_ = uploadArtifacts(client, cfg, out.Job.ID, distTGZ)
 		}
@@ -221,9 +232,25 @@ func extractAndGoBuild(tgz, workDir string) (string, error) {
 	if err != nil {
 		return b.String(), err
 	}
-	cmd = exec.Command("bash", "-lc", "cd '"+src+"' && go test ./... 2>&1; CGO_ENABLED=0 go build -o '"+workDir+"/outbin' ./... 2>&1 || CGO_ENABLED=0 go build -o '"+workDir+"/outbin' . 2>&1")
-	out, err = cmd.CombinedOutput()
-	b.Write(out)
+	// H2: no bash -lc; Dir + argv only.
+	testCmd := exec.Command("go", "test", "./...")
+	testCmd.Dir = src
+	tout, _ := testCmd.CombinedOutput()
+	b.Write(tout)
+	outbin := filepath.Join(workDir, "outbin")
+	buildCmd := exec.Command("go", "build", "-o", outbin, "./...")
+	buildCmd.Dir = src
+	buildCmd.Env = append(os.Environ(), "CGO_ENABLED=0")
+	bout, err := buildCmd.CombinedOutput()
+	b.Write(bout)
+	if err != nil {
+		buildCmd = exec.Command("go", "build", "-o", outbin, ".")
+		buildCmd.Dir = src
+		buildCmd.Env = append(os.Environ(), "CGO_ENABLED=0")
+		bout2, err2 := buildCmd.CombinedOutput()
+		b.Write(bout2)
+		err = err2
+	}
 	return b.String(), err
 }
 

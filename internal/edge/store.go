@@ -16,6 +16,7 @@ import (
 	"github.com/PavelNeyman/netductor/internal/policy"
 	"github.com/PavelNeyman/netductor/internal/secreq"
 	"github.com/PavelNeyman/netductor/internal/statefile"
+	"github.com/PavelNeyman/netductor/internal/version"
 )
 
 // completeCmdSaveHook, when set (tests only), is called instead of saving the command queue
@@ -24,6 +25,10 @@ import (
 var completeCmdSaveHook func(deviceID, cmdID string, wrap any) error
 
 var mu sync.Mutex
+
+// MinAgentVersion is the floor for edge agents (M20). Older agents remain enrolled
+// but are flagged in Extra for UI/doctor; full feature parity is not assumed.
+const MinAgentVersion = "0.9.700"
 
 const (
 	StatusPending  = "pending"
@@ -335,6 +340,16 @@ func mergePayload(d *Device, payload map[string]any) {
 	}
 	if s := strFrom(payload, "agent", "version", "agent_version", "agent_ver"); s != "" {
 		d.Agent = s
+		if version.Less(s, MinAgentVersion) {
+			if d.Extra == nil {
+				d.Extra = map[string]any{}
+			}
+			d.Extra["agent_below_min"] = true
+			d.Extra["agent_min"] = MinAgentVersion
+		} else if d.Extra != nil {
+			delete(d.Extra, "agent_below_min")
+			delete(d.Extra, "agent_min")
+		}
 	}
 	if s := strFrom(payload, "arch", "goarch"); s != "" {
 		d.Arch = s

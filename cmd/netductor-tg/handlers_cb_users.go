@@ -92,6 +92,16 @@ func handleCBUsers(token string, chat int64, msgID int, data string) bool {
 				out := runVPN("disable", name)
 				reply(token, chat, msgID, "🚫 <pre>"+esc(out)+"</pre>"+string([]byte{10, 10})+formatUserHubHTML(name), userHubKeyboard(name))
 			case "revoke":
+				// M49: confirm before destructive revoke (id bound in callback).
+				confirm := "Revoke user <code>" + esc(name) + "</code>?"
+				if getLang() != "en" {
+					confirm = "Отозвать <code>" + esc(name) + "</code>?"
+				}
+				kb := map[string]any{"inline_keyboard": [][]map[string]any{
+					{btn("✅ OK", "u:yrev:"+name, "danger"), btn("❌", "u:open:"+name, "")},
+				}}
+				reply(token, chat, msgID, confirm, kb)
+			case "yrev":
 				out := runVPN("revoke", name)
 				reply(token, chat, msgID, "🗑 <pre>"+esc(out)+"</pre>", usersListKeyboard())
 			case "kind":

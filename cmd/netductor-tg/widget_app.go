@@ -1852,6 +1852,7 @@ func handleAppAct(token string, q *widgetQuery, admin int64, act string) bool {
 			answerWidgetQuery(token, q.ID, `{"err":"nofocus"}`)
 			return true
 		}
+		appSetConfirmTarget(focus)
 		cd, _ := appMarshal(appState{
 			S: "routers", T: focus, Lines: appTitle("Revoke device?", "Отозвать устройство?"),
 			H: focus, Btns: [][2]string{{"y_edge_rev", appTitle("Confirm revoke", "Подтвердить revoke")}},
@@ -1860,11 +1861,13 @@ func handleAppAct(token string, q *widgetQuery, admin int64, act string) bool {
 		appPushState(token, q, cd)
 		return true
 	case "y_edge_rev":
-		if focus == "" {
+		target := appGetConfirmTarget()
+		if target == "" {
 			answerWidgetQuery(token, q.ID, `{"err":"nofocus"}`)
 			return true
 		}
-		out := runND("edge", "revoke", focus)
+		appSetConfirmTarget("")
+		out := runND("edge", "revoke", target)
 		appMu.Lock()
 		appSessUnlocked().Focus = ""
 		appMu.Unlock()
@@ -1876,6 +1879,7 @@ func handleAppAct(token string, q *widgetQuery, admin int64, act string) bool {
 			answerWidgetQuery(token, q.ID, `{"err":"nofocus"}`)
 			return true
 		}
+		appSetConfirmTarget(focus)
 		cd, _ := appMarshal(appState{
 			S: "routers", T: focus, Lines: appTitle("DELETE permanently?", "Удалить навсегда?"),
 			H: focus, Btns: [][2]string{{"y_edge_del", appTitle("Confirm delete", "Подтвердить delete")}},
@@ -1884,11 +1888,13 @@ func handleAppAct(token string, q *widgetQuery, admin int64, act string) bool {
 		appPushState(token, q, cd)
 		return true
 	case "y_edge_del":
-		if focus == "" {
+		target := appGetConfirmTarget()
+		if target == "" {
 			answerWidgetQuery(token, q.ID, `{"err":"nofocus"}`)
 			return true
 		}
-		out := runND("edge", "delete", focus)
+		appSetConfirmTarget("")
+		out := runND("edge", "delete", target)
 		appMu.Lock()
 		appSessUnlocked().Focus = ""
 		appMu.Unlock()

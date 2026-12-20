@@ -32,6 +32,9 @@ func registerStackAPI(mux *http.ServeMux) {
 			http.Error(w, "method", http.StatusMethodNotAllowed)
 			return
 		}
+		if !requireSession(w, r) {
+			return
+		}
 		writeJSON(w, 200, stack.Collect())
 	})
 	mux.HandleFunc("/api/stack/apply", func(w http.ResponseWriter, r *http.Request) {
@@ -71,6 +74,9 @@ func registerStackAPI(mux *http.ServeMux) {
 	mux.HandleFunc("/api/stack/watchdog", func(w http.ResponseWriter, r *http.Request) {
 		if r.Method != http.MethodPost {
 			http.Error(w, "method", http.StatusMethodNotAllowed)
+			return
+		}
+		if !requireSession(w, r) {
 			return
 		}
 		stack.WatchdogOnce()

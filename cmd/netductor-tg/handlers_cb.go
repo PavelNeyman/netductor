@@ -44,7 +44,12 @@ func handleCallback(token string, cq *callbackQuery, admin int64) {
 	} else if data != "" {
 		answerCallback(token, cq.ID)
 	}
-	if admin != 0 && cq.From.ID != admin {
+	// M48: require configured admin; reject missing From.ID.
+	if admin == 0 {
+		fmt.Fprintf(os.Stderr, "tg callback ignored: admin unset data=%q\n", data)
+		return
+	}
+	if cq.From.ID == 0 || cq.From.ID != admin {
 		fmt.Fprintf(os.Stderr, "tg callback ignored: from=%d admin=%d data=%q\n", cq.From.ID, admin, data)
 		return
 	}

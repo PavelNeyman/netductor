@@ -463,11 +463,10 @@ func handleWidgetQuery(token string, q *widgetQuery, admin int64) bool {
 	if q == nil {
 		return false
 	}
-	if admin != 0 && q.From.ID != 0 && q.From.ID != admin {
-		if q.Chat == nil || q.Chat.ID != admin {
-			answerWidgetQuery(token, q.ID, `{"err":"forbidden"}`)
-			return true
-		}
+	// H1: reject missing From.ID and non-admin senders when admin is configured.
+	if admin != 0 && (q.From.ID == 0 || q.From.ID != admin) {
+		answerWidgetQuery(token, q.ID, `{"err":"forbidden"}`)
+		return true
 	}
 	screenID, act := parseWidgetAct(q.Data)
 	if screenID == "" {

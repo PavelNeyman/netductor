@@ -104,8 +104,9 @@ func CommitFromStage(tag string, opts CommitOpts) error {
 			}
 		}
 		if fleetErr != nil {
+			// M69: do not mark apply success when egress/pin failed.
 			applyFail = fleetErr
-			applyOK = true
+			applyOK = false
 			return fleetErr
 		}
 		applyOK = true

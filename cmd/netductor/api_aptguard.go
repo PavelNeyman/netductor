@@ -17,6 +17,9 @@ func registerSessionAptGuard(mux *http.ServeMux) {
 			http.Error(w, "method", http.StatusMethodNotAllowed)
 			return
 		}
+		if !requireSession(w, r) {
+			return
+		}
 		state := paths.StateDir()
 		host, _ := os.Hostname()
 		if host == "" {
@@ -53,6 +56,9 @@ func registerSessionAptGuard(mux *http.ServeMux) {
 			http.Error(w, "method", http.StatusMethodNotAllowed)
 			return
 		}
+		if !requireSession(w, r) {
+			return
+		}
 		state := paths.StateDir()
 		host, _ := os.Hostname()
 		if host == "" {
@@ -70,6 +76,9 @@ func registerSessionAptGuard(mux *http.ServeMux) {
 	mux.HandleFunc("/api/aptguard/preview", func(w http.ResponseWriter, r *http.Request) {
 		if r.Method != http.MethodGet && r.Method != http.MethodPost {
 			http.Error(w, "method", http.StatusMethodNotAllowed)
+			return
+		}
+		if !requireSession(w, r) {
 			return
 		}
 		state := paths.StateDir()
@@ -94,6 +103,9 @@ func registerSessionAptGuard(mux *http.ServeMux) {
 	mux.HandleFunc("/api/aptguard/apply", func(w http.ResponseWriter, r *http.Request) {
 		if r.Method != http.MethodPost {
 			http.Error(w, "method", http.StatusMethodNotAllowed)
+			return
+		}
+		if !requireSession(w, r) {
 			return
 		}
 		var body struct {
@@ -127,6 +139,9 @@ func registerSessionAptGuard(mux *http.ServeMux) {
 	mux.HandleFunc("/api/aptguard/scan-secondary", func(w http.ResponseWriter, r *http.Request) {
 		if r.Method != http.MethodPost {
 			http.Error(w, "method", http.StatusMethodNotAllowed)
+			return
+		}
+		if !requireSession(w, r) {
 			return
 		}
 		var body struct {

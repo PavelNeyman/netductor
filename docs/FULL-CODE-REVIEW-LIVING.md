@@ -95,17 +95,17 @@ Read `withSecurity`, `requireSession`, edge enroll token issuance, secondary mTL
 
 ## Open priority backlog
 
-1. **H5/H6** — host-mutating API without session on shared mTLS mux  
-2. **H4** — widget edge rev/del ConfirmTarget  
-3. **H1** — widget From.ID == 0  
-4. **H2** — build_role shell  
-5. **M21 / M24 / M20** — edge SSH harden, guest UCI, agent version floor  
-6. **M51** — CLI dry-run parity  
-7. **M10/M15** — backup ack under API flap  
-8. **M69** — commit already-at-version marks applyOK despite egress fleetErr  
-9. Ship **release > 0.9.796** (fleet Apply UI + secondary download already on main)  
+1. ~~H5/H6~~ **fixed** 2026-12-20  
+2. ~~H4~~ **fixed**  
+3. ~~H1~~ **fixed**  
+4. ~~H2~~ **fixed**  
+5. ~~M69~~ **fixed**; ~~M48/M49/M20~~ **fixed**; M21 verified fail-closed  
+6. **M24** — guest UCI vs json (still open)  
+7. **M51** — broader CLI dry-run parity (partial: vpn apply has dry-run)  
+8. **M10/M15** — backup ack residual  
+9. Ship **release > 0.9.796** with these fixes  
 
-See **Iteration 14** for full rollup.
+See **Iteration 14** + **Fix batch 2026-12-20**.
 
 ---
 
@@ -546,5 +546,25 @@ Optional deeper passes: `internal/vpn` config gen vs sing-box 1.14 docs line-by-
 ### Iteration log
 | 15 | 2026-12-20 | fleet races, secondary cmd parity, VPN 1.14 markers | be8cc89 |
 | 16 | (optional) | Stop or re-open only on operator request | |
+
+---
+
+## Fix batch 2026-12-20 (High + Medium)
+
+Code changes (left audit-only mode):
+
+| ID | Change |
+|----|--------|
+| **H5/H6** | `requireSession` on all aptguard routes + `/api/stack/watchdog` + `/api/stack/status` |
+| **H1** | Widget: reject `From.ID==0` or non-admin when admin configured |
+| **H4** | `edge_rev`/`edge_del` bind `ConfirmTarget`; execute uses bound target |
+| **H2** | `build_role`: tar/go without `bash -lc` |
+| **M69** | Commit already-at-version: `applyOK=false` on fleetErr |
+| **M48** | Classic TG callbacks require admin≠0 and From.ID |
+| **M49** | Classic user revoke → confirm `u:yrev:` |
+| **M20** | `MinAgentVersion=0.9.700`; Extra `agent_below_min` on heartbeat |
+| **M21** | Already fail-closed when pubkey missing before reboot/net (verified) |
+| **M51** | vpn apply already has `--dry-run` path; broader CLI parity deferred |
+| **M24/M10** | Deferred (needs deploy integration tests / already has retry) |
 
 
