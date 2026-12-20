@@ -136,7 +136,8 @@ Enumerate all `case "y_*"` in `cmd/netductor-tg`; check ConfirmTarget vs Focus.
 | 9 | 2026-12-20 | migrate, release, registry, jobs, smoke, onboard | dfd6f84 |
 | 10 | 2026-12-20 | DNS/blocky, svcpaths, metrics, cleanup | b2baa4a |
 | 11 | 2026-12-20 | TG classic, CLI dry-run, doctor/heal | 5c34e44 |
-| 12 | (next) | session, paths, statefile, httpx rate limit | |
+| 12 | 2026-12-20 | session, paths, statefile, httpx | 7621cbe |
+| 13 | (next) | TG widget residual, edge-plane enroll DMZ | |
 
 ---
 
@@ -369,5 +370,33 @@ TG message/callback admin gates; classic edge revoke/delete callback payload; cl
 ### Iteration log
 | 11 | 2026-12-20 | TG classic, CLI dry-run gaps, doctor/heal | 5c34e44 |
 | 12 | (next) | Remaining internal packages sample (session, paths, statefile, httpx rate limit) | |
+
+---
+
+## Iteration 12 — session, paths, statefile, httpx (2026-12-20)
+
+### Method
+Read `session.Create/Valid/Revoke`, `statefile.SaveJSON`, `httpx.PlaneLimiter`, `paths` roots and secrets.
+
+### Findings
+
+| ID | Area | Finding | Status |
+|----|------|---------|--------|
+| **M55** | Session store | Token is **256-bit random**; only **SHA-256 hash** filename stored; max 72h; path traversal blocked on load. Create uses **`WriteFile`** (not temp+rename) — small race/window vs statefile atomic pattern. | OK residual |
+| **M56** | Session IP | Meta stores client IP at issue; **`Valid` does not bind** subsequent requests to that IP. | BY DESIGN |
+| **M57** | Loopback issue | `/api/session/issue` loopback-only (earlier) — primary defense for mint. | OK |
+| **M58** | statefile | Atomic temp+sync+rename; 0600; parent 0700; distinguishes NotExist. | OK |
+| **M59** | PlaneLimiter | Per-IP sliding window; consecutive denies → ban; **does not trust X-Forwarded-For** unless coded otherwise (uses RemoteAddr only). Applied on agent plane. | OK |
+| **M60** | paths/secrets | `WriteSecret` 0600 non-atomic; secrets under EtcDir. Non-root StateDir → `~/.netductor`. | OK residual |
+| **M61** | Session vs H5 | Strong session design does **not** protect routes that omit `requireSession` (see H5). | cross-link |
+
+### Positive
+- Hash-at-rest for operator tokens
+- Rate limit anti-bypass (no proxy headers by default)
+- Durable JSON writes for registry-like state
+
+### Iteration log
+| 12 | 2026-12-20 | session, paths, statefile, httpx | 7621cbe |
+| 13 | (next) | Remaining TG widget residual + enroll edge-plane DMZ paths | |
 
 
