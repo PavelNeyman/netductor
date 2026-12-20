@@ -133,7 +133,8 @@ Enumerate all `case "y_*"` in `cmd/netductor-tg`; check ConfirmTarget vs Focus.
 | 6 | 2026-12-20 | edge provision, guest, SSH harden, integrity | 09b4540 |
 | 7 | 2026-12-20 (partial) | NVR clip token, notify | 09b4540 |
 | 8 | 2026-12-20 | git ship, canary/policy, secondary recovery | 90489c0 |
-| 9 | (next) | migrate, release, registry, onboard, smoke/jobs | |
+| 9 | 2026-12-20 | migrate, release, registry, jobs, smoke, onboard | dfd6f84 |
+| 10 | (next) | DNS/blocky, svcpaths/failover, metrics, cleanup | |
 
 ---
 
@@ -283,5 +284,32 @@ Session checks on git/canary/policy APIs; `ArmRecovery` bind/TTL/token/TLS/CIDR;
 ### Iteration log
 | 8 | 2026-12-20 | git ship, canary/policy, secondary recovery | 90489c0 |
 | 9 | (next) | migrate API, release download, registry, devices/onboard, smoke/jobs | |
+
+---
+
+## Iteration 9 — migrate, release, registry, jobs, smoke, onboard (2026-12-20)
+
+### Method
+Session checks on migrate/release/registry/jobs/smoke/devices/onboard; jobs type whitelist; ImportReleaseDir SHA rules; registry bind address.
+
+### Findings
+
+| ID | Area | Finding | Status |
+|----|------|---------|--------|
+| **M35** | migrate / release / registry / jobs / smoke / onboard / devices | Sampled handlers all use **`requireSession`**. | OK |
+| **M36** | Jobs | Only registered types (`stack.apply`, `doctor.run`); unknown type rejected. | OK |
+| **M37** | Release import | Requires **SHA256SUMS**; verifies hash for names prefixed `netductor*`. Other files in dir copied without hash — low risk under session. | OK residual |
+| **M38** | Local registry | Docker publish **`127.0.0.1:5000`** by default — not WAN. Optional htpasswd. | OK |
+| **M39** | Smoke API | Runs `netductor smoke <mode>` under session — host load / side effects possible; intentional ops probe. | BY DESIGN |
+| **M40** | Migrate run | Full `migrate.RunAll` under session; skippable via env. | BY DESIGN |
+
+### Positive
+- Job type allowlist prevents arbitrary runners via API
+- Release import refuses binaries without matching SUMS entry
+- Registry loopback binding reduces accidental public exposure
+
+### Iteration log
+| 9 | 2026-12-20 | migrate, release, registry, jobs, smoke, onboard | dfd6f84 |
+| 10 | (next) | DNS/blocky, svcpaths/failover, metrics/history, cleanup | |
 
 
