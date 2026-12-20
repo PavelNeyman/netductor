@@ -1070,8 +1070,12 @@ func secondaryUpgrade(tag string) (bool, string) {
 	fleetStable := filepath.Join(paths.StateDir(), "stage", "v"+tag, "netductor")
 	fleetReady := filepath.Join(paths.StateDir(), "stage", "v"+tag, "ready.json")
 	if b, err := os.ReadFile(fleetReady); err == nil {
-		body := string(b)
-		if strings.Contains(body, `"state": "ready"`) || strings.Contains(body, `"state":"ready"`) {
+		var ready struct {
+			State string            `json:"state"`
+			Paths map[string]string `json:"paths"`
+			SHAOK bool              `json:"sha_ok"`
+		}
+		if json.Unmarshal(b, &ready) == nil && strings.EqualFold(strings.TrimSpace(ready.State), "ready") {
 			if st, err := os.Stat(fleetStable); err == nil && st.Mode().IsRegular() && st.Size() > 1024 {
 				dest := filepath.Join(stageDir, nodeAsset)
 				if err := copyFileDurable(fleetStable, dest, 0o755); err != nil {
@@ -1082,7 +1086,7 @@ func secondaryUpgrade(tag string) (bool, string) {
 			}
 		}
 	}
-		fromFleet := assetPath != ""
+	fromFleet := assetPath != ""
 	if assetPath == "" {
 		var err error
 		assetPath, err = download(nodeAsset)
