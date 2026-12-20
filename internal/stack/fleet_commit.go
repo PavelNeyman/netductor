@@ -331,6 +331,7 @@ func ApplyFleet(tag string, noBackup bool, skipPins bool) error {
 // ApplyDefault: fleet when secondaries exist, else primary-only ApplyOpts.
 func ApplyDefault(tag string, noBackup bool, skipPins bool) error {
 	if len(secondary.List()) == 0 {
+		fmt.Fprintln(os.Stderr, "stack apply: no secondaries in registry — control-only train (no egress prepare/upgrade)")
 		err := ApplyOpts(tag, noBackup)
 		if err != nil {
 			return err

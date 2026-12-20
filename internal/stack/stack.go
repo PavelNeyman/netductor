@@ -818,7 +818,7 @@ func ApplyOpts(tag string, noBackup bool) error {
 			return applyFail
 		}
 		applyOK = true
-		notify.AlertOnce("stack:apply-ok:"+tag, "✅ Stack already at <code>"+tag+"</code> (metadata refreshed; secondary: manual upgrade:v"+strings.TrimPrefix(tag, "v")+")")
+		notify.AlertOnce("stack:apply-ok:"+tag, "✅ Control already at <code>"+tag+"</code> (metadata only; this path is control-only — use default stack apply for fleet)")
 		printSecondaryUpgradeHint(tag)
 		return nil
 	}
@@ -977,7 +977,7 @@ func ApplyOpts(tag string, noBackup bool) error {
 	if err := integrity.WriteManifest(); err != nil {
 		fmt.Fprintln(os.Stderr, "warn: write integrity manifest after commit:", err)
 	}
-	notify.AlertOnce("stack:apply-ok:"+tag, "✅ Stack apply committed <code>"+tag+"</code> (secondary: manual upgrade:v"+strings.TrimPrefix(tag, "v")+")")
+	notify.AlertOnce("stack:apply-ok:"+tag, "✅ Control apply committed <code>"+tag+"</code> (control-only path; fleet: stack apply without --control-only)")
 	if !noBackup {
 		fmt.Fprintln(os.Stderr, "stack apply: post-apply backup_pull (API stable)")
 		if _, _, _, err := install.RetryBackupOffsite(); err != nil {
