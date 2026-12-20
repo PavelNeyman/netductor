@@ -542,14 +542,18 @@ func SingBoxClientJSON(e ClientEndpoints) ([]byte, error) {
 			},
 		},
 		"outbounds": outbounds,
+		// sing-box 1.14+: remote rule-set via http_clients (download_detour removed in 1.16)
+		"http_clients": []any{
+			map[string]any{"tag": "rule-download"}, // no detour = direct to GitHub
+		},
 		"route": map[string]any{
 			"rule_set": []any{
 				map[string]any{
-					"tag":             "geoip-ru",
-					"type":            "remote",
-					"format":          "binary",
-					"url":             "https://raw.githubusercontent.com/SagerNet/sing-geoip/rule-set/geoip-ru.srs",
-					"download_detour": "direct", // not Reality uplink — TLS SNI must match github
+					"tag":         "geoip-ru",
+					"type":        "remote",
+					"format":      "binary",
+					"url":         "https://raw.githubusercontent.com/SagerNet/sing-geoip/rule-set/geoip-ru.srs",
+					"http_client": "rule-download",
 				},
 			},
 			"rules": []any{
@@ -567,6 +571,7 @@ func SingBoxClientJSON(e ClientEndpoints) ([]byte, error) {
 			"final":                   final,
 			"auto_detect_interface":   true,
 			"default_domain_resolver": "ya",
+			"default_http_client":     "rule-download",
 		},
 	}
 	if cidrs := AdminNodeDirectCIDRs(); len(cidrs) > 0 {
