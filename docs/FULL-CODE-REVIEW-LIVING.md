@@ -95,12 +95,13 @@ Read `withSecurity`, `requireSession`, edge enroll token issuance, secondary mTL
 
 ## Open priority backlog
 
-1. **H1** — widget reject `From.ID == 0` when admin set  
-2. **H2** — remove shell from `build_role` extract/build  
-3. **H4** — `y_edge_rev` / `y_edge_del` bind `ConfirmTarget` (same as `y_rv`)  
-4. **M10** — harden backup_pull ack under API flap (if still reproduced)  
-5. **M6** — checklist: every new `/api/*` mutation has session or peer auth  
-6. Ship **release > 0.9.796** for fleet Apply UI + secondary download + pin fixes  
+1. **H5/H6** — host-mutating API routes without requireSession on shared mTLS mux (aptguard apply, stack watchdog, …)  
+2. **H1** — widget reject `From.ID == 0` when admin set  
+3. **H2** — remove shell from `build_role` extract/build  
+4. **H4** — `y_edge_rev` / `y_edge_del` bind `ConfirmTarget` (same as `y_rv`)  
+5. **M10/M15** — backup_pull ack under API flap  
+6. **M6** — checklist: every new `/api/*` has session **or** explicit peer-role auth (not “any client cert”)  
+7. Ship **release > 0.9.796** for fleet Apply UI + secondary download + pin fixes  
 
 ---
 
@@ -127,5 +128,57 @@ Enumerate all `case "y_*"` in `cmd/netductor-tg`; check ConfirmTarget vs Focus.
 | 1 | 2026-12-20 | Surface scan, stack/TG apply, secondary download | ddfa1ca |
 | 2 | 2026-12-20 | API security model, enroll, TG confirm, VPN gen | ddfa1ca |
 | 3 | 2026-12-20 | y_* confirm binding audit | 8cabe2f |
-| 4 | (next) | Firewall post-apply, backup race, secondary cmd allowlist, API route auth sample | |
+| 4 | 2026-12-20 | API auth vs mTLS single mux, firewall, secondary cmds | e44b640 |
+| 5 | (next) | VPN apply path, uplink-ab, channels/alerts, edge provision modules | |
+
+---
+
+## Iteration 4 — API auth vs mTLS, firewall, secondary cmds (2026-12-20)
+
+### Method
+- Inventory `HandleFunc` vs `requireSession`
+- Read `mtls.ServerTLSConfig` (`RequireAndVerifyClientCert` + revoke check)
+- Confirm single mux for agent + session routes (`buildAPIMux` / secondary serve)
+- Secondary `allowedSecondaryCmd`; backup `lastDone` retry
+- Firewall post-apply + edge-plane-public comments
+
+### Critical / High
+
+| ID | Area | Finding | Status |
+|----|------|---------|--------|
+| **H5** | API mux + aptguard / stack | **One mux** serves operator and agent planes. TLS requires **any** valid client cert (edge agent, secondary, …). Routes such as `/api/aptguard/apply`, `/api/aptguard/scan`, `/api/stack/watchdog`, `/api/stack/status` have **no `requireSession`**. A compromised **edge agent cert** can invoke **host aptguard apply** or watchdog on primary without operator session. Defense is only “agent certs are trusted like ops”. | OPEN |
+| **H6** | `/api/stack/watchdog` | POST without session — same H5 class; mutates host via `stack.WatchdogOnce()`. | OPEN (subset H5) |
+
+### Medium
+
+| ID | Area | Finding | Status |
+|----|------|---------|--------|
+| **M11** | `/api/stack/status`, `/api/bot-status`, `/health` | Readable with any client cert; low sensitivity but expands agent recon. | OPEN / BY DESIGN soft |
+| **M12** | `/api/session/issue` | **Loopback only** — correct for local token mint. | OK |
+| **M13** | Build-host agent routes | Token bound to host; claim ignores client device_id — good. | OK |
+| **M14** | Secondary cmd allowlist | Closed set + prefixes; `restart:` limited units. Queue requires control-side EnqueueCmd (session). | OK |
+| **M15** | Backup pull | Agent keeps `lastDone` until heartbeat ack; install:singbox journal delivery — intentional anti-loss. Residual race under prolonged API down still possible. | residual → M10 |
+| **M16** | Firewall post-apply | Verifies active + policy; edge-plane Anywhere accepted when flag/comment present. Matches travel-edge design; ops pain if flag/rules diverge (historical apply failures). | BY DESIGN + OPS |
+
+### Low
+
+| ID | Finding | Status |
+|----|---------|--------|
+| **L8** | Dual `/health` registrations in secondary register path vs serve.go — last wins; confusing | OPEN cosmetic |
+| **L9** | aptguard responses use `http.Error` inconsistently vs `writeJSON` | OPEN |
+
+### Positive (iter 4)
+- Client cert required + revoke check on every connection
+- Session issue locked to loopback
+- Secondary command allowlist prevents arbitrary shell via queue
+- Build-host token binding ignores spoofed device_id
+
+### Updated open backlog (priority)
+
+1. **H5/H6** — requireSession (or role-gated peer CN) on all host-mutating and sensitive operator routes; never rely on “has any client cert” alone  
+2. **H1** — widget From.ID == 0  
+3. **H2** — build_role shell  
+4. **H4** — y_edge_rev / y_edge_del ConfirmTarget  
+5. **M10/M15** — backup ack under API flap  
+6. Release lag vs main  
 
