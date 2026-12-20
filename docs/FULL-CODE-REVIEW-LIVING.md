@@ -137,7 +137,8 @@ Enumerate all `case "y_*"` in `cmd/netductor-tg`; check ConfirmTarget vs Focus.
 | 10 | 2026-12-20 | DNS/blocky, svcpaths, metrics, cleanup | b2baa4a |
 | 11 | 2026-12-20 | TG classic, CLI dry-run, doctor/heal | 5c34e44 |
 | 12 | 2026-12-20 | session, paths, statefile, httpx | 7621cbe |
-| 13 | (next) | TG widget residual, edge-plane enroll DMZ | |
+| 13 | 2026-12-20 | widget residual H1/H4, enroll DMZ | 0b42a4f |
+| 14 | (next) | Summary rollup open H/M | |
 
 ---
 
@@ -398,5 +399,33 @@ Read `session.Create/Valid/Revoke`, `statefile.SaveJSON`, `httpx.PlaneLimiter`, 
 ### Iteration log
 | 12 | 2026-12-20 | session, paths, statefile, httpx | 7621cbe |
 | 13 | (next) | Remaining TG widget residual + enroll edge-plane DMZ paths | |
+
+---
+
+## Iteration 13 — TG widget residual, edge enroll / plane DMZ (2026-12-20)
+
+### Method
+Re-read widget auth (`handleWidgetQuery`), `y_edge_rev`/`y_edge_del` vs `y_rv` ConfirmTarget, enroll auth + `RestrictAgentMTLSToIP`, edge-plane-public comments.
+
+### Findings
+
+| ID | Area | Finding | Status |
+|----|------|---------|--------|
+| **H1** (reconfirm) | Widget auth | `admin != 0 && From.ID != 0 && From.ID != admin` — **From.ID == 0 skips admin check**. Widgets default **off** (`NETDUCTOR_TG_WIDGETS=1`). Telegram may still reject sendWidget. | OPEN |
+| **H4** (reconfirm) | `y_edge_rev` / `y_edge_del` | Confirm screen shows focus but **does not** `appSetConfirmTarget`. Execute path uses **live `focus`**, unlike `rv`→`y_rv` which binds ConfirmTarget. TOCTOU if focus changes between prompts. | OPEN |
+| **M62** | Widget flags | Default off + security stderr warning + INPUT_MEDIA_WIDGET_NOT_ALLOWED fallback to classic. | OK residual |
+| **M63** | Enroll | Needs **bootstrap or recovery** token + rate limit; no session (first contact). Concurrent reserve/abort on recovery codes. Device token not issued until approve/pickup. | OK design |
+| **M64** | Enroll → UFW pin | `RestrictAgentMTLSToIP` after enroll — travel NAT path. **Does not** remove permanent `edge-plane-public` Anywhere if that mode is on; app-layer pending DMZ still relies on **RequireApproved** for agent APIs. | BY DESIGN + ops |
+| **M65** | Pending status | `RequireApproved` rejects pending/revoked — pending cannot drive agent cmd plane with empty token. | OK |
+| **M66** | Classic edge | Callback embeds device id (`e:y_rev:<id>`) — safer than widget H4. | OK contrast |
+
+### Positive
+- Enroll atomic reserve for recovery codes
+- Token pickup model (no token on pending enroll)
+- Widget off by default after TG RCE disclosures
+
+### Iteration log
+| 13 | 2026-12-20 | widget residual H1/H4, enroll DMZ | 0b42a4f |
+| 14 | (next) | Summary rollup of open H/M across iters 1–13 | |
 
 
