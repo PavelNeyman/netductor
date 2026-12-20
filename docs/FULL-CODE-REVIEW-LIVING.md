@@ -130,7 +130,9 @@ Enumerate all `case "y_*"` in `cmd/netductor-tg`; check ConfirmTarget vs Focus.
 | 3 | 2026-12-20 | y_* confirm binding audit | 8cabe2f |
 | 4 | 2026-12-20 | API auth vs mTLS single mux, firewall, secondary cmds | e44b640 |
 | 5 | 2026-12-20 | uplink-AB, channels, edge agent version | 9311d02 |
-| 6 | (next) | Edge provision modules, guest WiFi, SSH harden, integrity/baseline | |
+| 6 | 2026-12-20 | edge provision, guest, SSH harden, integrity | 09b4540 |
+| 7 | 2026-12-20 (partial) | NVR clip token, notify | 09b4540 |
+| 8 | (next) | git ship/build-host, policy/canary, secondary recovery | |
 
 ---
 
@@ -205,5 +207,51 @@ Spot-read `uplink_ab.go` / `secondary_box.go` WG shape, channel alert thresholds
 
 ### Iteration log addendum
 | 5 | 2026-12-20 | uplink-AB, channels, edge agent version | 9311d02 |
+
+---
+
+## Iteration 6 — edge provision, guest, SSH harden, integrity (2026-12-20)
+
+### Method
+Read `internal/edge/plan.go` / `preset.go`, `internal/deploy/edge_run.go` order, `internal/edge/provision.go` harden scripts, `cmd/netductor-agent/guest_apply.go`, `internal/integrity.UpdateFileHashes`.
+
+### Findings
+
+| ID | Area | Finding | Status |
+|----|------|---------|--------|
+| **M21** | SSH harden | Harden script (key install + `PasswordAuth=off`) runs only if **`OperatorPubKey` non-empty** and `!SkipHarden`. Empty key → password auth can remain on after “full” deploy. Matches past Cudy incident class. | OPEN product/ops |
+| **M22** | SSH harden timing | Password auth intentionally **not reloaded** until reboot so deploy SSH session survives. Between stage and reboot, password still works — by design. | BY DESIGN |
+| **M23** | Deploy order | Agent (no harden) → network/guest → key re-assert → LuCI/PasswordAuth commit → storage/extroot → vpn_client or **defer after reboot**. Extroot path can return **PARTIAL** and require re-run for vpn_client. | BY DESIGN / UX friction |
+| **M24** | Guest WiFi | `buildGuestWifiUCI` writes ssid/psk/hidden/isolate per radio; depends on template/intent `GuestEnable`. If guest.json says enabled but UCI never applied (plan skip / failed stage), guest appears “configured” in files only. | OPEN residual (verify apply path always commits UCI) |
+| **M25** | vpn_client gate | Plan skips without USB/extroot — correct for 16MiB devices; travel router with USB must complete overlay before sing-box. | BY DESIGN |
+| **M26** | Integrity | `UpdateFileHashes` narrow bootstrap only listed paths — avoids accepting full-host drift on first pin. | OK |
+
+### Positive
+- Plan/facts intersection with tests (vpn_client skip without USB)
+- Key staged onto USB overlay before/after extroot copy
+- Guest isolate=1 on AP sections
+
+### Iteration log
+| 6 | 2026-12-20 | edge provision, guest, SSH harden, integrity | 09b4540 |
+| 7 | (next) | NVR/go2rtc exposure, git ship/build-host, policy/canary, notify/alerts dedupe | |
+
+---
+
+## Iteration 7 (partial) — NVR, notify (2026-12-20)
+
+### Method
+NVR API session checks; clip token redeem; notify AlertOnce cooldown.
+
+### Findings
+
+| ID | Area | Finding | Status |
+|----|------|---------|--------|
+| **M27** | `/api/nvr/clip` | Auth is **one-shot clip token** (no session). Issue requires session. Still requires **mTLS client cert** to reach mux — combined with H5, any fleet client cert + leaked clip URL can download. Path checked `PathUnderRoot`. | BY DESIGN soft / H5-adjacent |
+| **M28** | NVR live/stream/ptz | `requireSession` present. | OK |
+| **M29** | Notify | `AlertOnce` 15m cooldown; channel-specific shorter notes in comments; tests for batch dedupe. | OK |
+
+### Iteration log
+| 7 | 2026-12-20 (partial) | NVR clip token, notify cooldown | 09b4540 |
+| 8 | (next) | git ship/build-host, policy/canary, secondary recovery port | |
 
 
