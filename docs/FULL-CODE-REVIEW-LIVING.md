@@ -132,7 +132,8 @@ Enumerate all `case "y_*"` in `cmd/netductor-tg`; check ConfirmTarget vs Focus.
 | 5 | 2026-12-20 | uplink-AB, channels, edge agent version | 9311d02 |
 | 6 | 2026-12-20 | edge provision, guest, SSH harden, integrity | 09b4540 |
 | 7 | 2026-12-20 (partial) | NVR clip token, notify | 09b4540 |
-| 8 | (next) | git ship/build-host, policy/canary, secondary recovery | |
+| 8 | 2026-12-20 | git ship, canary/policy, secondary recovery | 90489c0 |
+| 9 | (next) | migrate, release, registry, onboard, smoke/jobs | |
 
 ---
 
@@ -253,5 +254,34 @@ NVR API session checks; clip token redeem; notify AlertOnce cooldown.
 ### Iteration log
 | 7 | 2026-12-20 (partial) | NVR clip token, notify cooldown | 09b4540 |
 | 8 | (next) | git ship/build-host, policy/canary, secondary recovery port | |
+
+---
+
+## Iteration 8 — git ship/build-host, policy/canary, secondary recovery (2026-12-20)
+
+### Method
+Session checks on git/canary/policy APIs; `ArmRecovery` bind/TTL/token/TLS/CIDR; `CompleteShip` fromDir.
+
+### Findings
+
+| ID | Area | Finding | Status |
+|----|------|---------|--------|
+| **M30** | Git ship/projects | Routes checked sample all use `requireSession`. | OK |
+| **M31** | Canary / policy | `requireSession` on mutations and reads. | OK |
+| **M32** | Secondary recovery | Armed only (not always-on); default bind **0.0.0.0**; TTL max 2h; Bearer token; TLS required unless explicitly disabled; optional `ALLOW_CIDR`; per-IP fail lockout; UFW open only if `NETDUCTOR_RECOVERY_UFW=1`. | BY DESIGN (high-power when armed) |
+| **M33** | CompleteShip `--from` | Any readable directory on primary for session holder — intentional operator path; no path jail beyond “is dir”. | BY DESIGN ops |
+| **M34** | Build-host claim | Token→host binding (earlier iter) remains the right model. | OK |
+
+### Positive
+- Recovery does not listen until arm; auto-disarm on TTL
+- Backup key not served on wire (`serveKey := false`)
+- Ship job state machine gates CompleteShip
+
+### Residual cross-links
+- Git/canary still behind **H5**: any valid **client cert** without session cannot call these *if* requireSession is present — **they are OK**. Contrast aptguard/stack watchdog which lack session.
+
+### Iteration log
+| 8 | 2026-12-20 | git ship, canary/policy, secondary recovery | 90489c0 |
+| 9 | (next) | migrate API, release download, registry, devices/onboard, smoke/jobs | |
 
 
