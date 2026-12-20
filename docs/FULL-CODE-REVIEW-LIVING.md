@@ -135,7 +135,8 @@ Enumerate all `case "y_*"` in `cmd/netductor-tg`; check ConfirmTarget vs Focus.
 | 8 | 2026-12-20 | git ship, canary/policy, secondary recovery | 90489c0 |
 | 9 | 2026-12-20 | migrate, release, registry, jobs, smoke, onboard | dfd6f84 |
 | 10 | 2026-12-20 | DNS/blocky, svcpaths, metrics, cleanup | b2baa4a |
-| 11 | (next) | TG classic handlers, CLI dry-run gaps, doctor/heal | |
+| 11 | 2026-12-20 | TG classic, CLI dry-run, doctor/heal | 5c34e44 |
+| 12 | (next) | session, paths, statefile, httpx rate limit | |
 
 ---
 
@@ -340,5 +341,33 @@ Session on dns/svc-paths/cleanup/metrics APIs; custom list URL validator + tests
 ### Iteration log
 | 10 | 2026-12-20 | DNS/blocky, svcpaths, metrics, cleanup | b2baa4a |
 | 11 | (next) | TG classic handlers (non-widget), CLI dry-run gaps, doctor/heal | |
+
+---
+
+## Iteration 11 — TG classic, CLI dry-run, doctor/heal (2026-12-20)
+
+### Method
+TG message/callback admin gates; classic edge revoke/delete callback payload; classic user revoke; `refuseIfDryRun` call sites; `WatchdogOnce` / heal.
+
+### Findings
+
+| ID | Area | Finding | Status |
+|----|------|---------|--------|
+| **M48** | TG classic callback | Gate is `admin != 0 && From.ID != admin`. If **admin unset (0)**, any From can drive callbacks. Messages require `Chat.ID == admin` (admin 0 ≈ no DMs accepted). Misconfig → open callbacks. | OPEN config/ops |
+| **M49** | Classic user revoke | `handlers_cb_users` **revoke runs immediately** (no confirm step). Edge classic uses confirm + **id in callback** (`e:y_rev:<id>`) — better than widget H4. | OPEN UX |
+| **M50** | Classic edge revoke/delete | Target embedded in callback data — not live focus. | OK (contrast H4) |
+| **M51** | CLI `--dry-run` | `refuseIfDryRun` only on **edge** + **secondary** mutation CLIs. vpn/mtls/dns/install/aptguard/firewall/… ignore flag or use separate dry paths (e.g. vpn ApplyConfigDryRun). Inconsistent operator model. | OPEN product |
+| **M52** | Stack CLI | `--dry-run` on apply prints and skips execute. | OK |
+| **M53** | WatchdogOnce | Recovers incomplete apply first; try-restart core units; does not wipe healthy services. API `/api/stack/watchdog` still **H6**. | OK + H6 |
+| **M54** | Doctor | Read-only checks; CollectDoctor for API/TG. | OK |
+
+### Positive
+- Classic edge confirm binds device id in button data
+- Message handler ignores non-admin chats when admin configured
+- Watchdog respects apply transaction recovery
+
+### Iteration log
+| 11 | 2026-12-20 | TG classic, CLI dry-run gaps, doctor/heal | 5c34e44 |
+| 12 | (next) | Remaining internal packages sample (session, paths, statefile, httpx rate limit) | |
 
 
