@@ -95,13 +95,16 @@ Read `withSecurity`, `requireSession`, edge enroll token issuance, secondary mTL
 
 ## Open priority backlog
 
-1. **H5/H6** — host-mutating API routes without requireSession on shared mTLS mux (aptguard apply, stack watchdog, …)  
-2. **H1** — widget reject `From.ID == 0` when admin set  
-3. **H2** — remove shell from `build_role` extract/build  
-4. **H4** — `y_edge_rev` / `y_edge_del` bind `ConfirmTarget` (same as `y_rv`)  
-5. **M10/M15** — backup_pull ack under API flap  
-6. **M6** — checklist: every new `/api/*` has session **or** explicit peer-role auth (not “any client cert”)  
-7. Ship **release > 0.9.796** for fleet Apply UI + secondary download + pin fixes  
+1. **H5/H6** — host-mutating API without session on shared mTLS mux  
+2. **H4** — widget edge rev/del ConfirmTarget  
+3. **H1** — widget From.ID == 0  
+4. **H2** — build_role shell  
+5. **M21 / M24 / M20** — edge SSH harden, guest UCI, agent version floor  
+6. **M51** — CLI dry-run parity  
+7. **M10/M15** — backup ack under API flap  
+8. Ship **release > 0.9.796** (fleet Apply UI + secondary download already on main)  
+
+See **Iteration 14** for full rollup.
 
 ---
 
@@ -138,7 +141,8 @@ Enumerate all `case "y_*"` in `cmd/netductor-tg`; check ConfirmTarget vs Focus.
 | 11 | 2026-12-20 | TG classic, CLI dry-run, doctor/heal | 5c34e44 |
 | 12 | 2026-12-20 | session, paths, statefile, httpx | 7621cbe |
 | 13 | 2026-12-20 | widget residual H1/H4, enroll DMZ | 0b42a4f |
-| 14 | (next) | Summary rollup open H/M | |
+| 14 | 2026-12-20 | Rollup open H/M + coverage map | ea9cc8e |
+| 15 | (optional) | Deeper VPN 1.14 / fleet race / secondary cmd exhaust | |
 
 ---
 
@@ -427,5 +431,86 @@ Re-read widget auth (`handleWidgetQuery`), `y_edge_rev`/`y_edge_del` vs `y_rv` C
 ### Iteration log
 | 13 | 2026-12-20 | widget residual H1/H4, enroll DMZ | 0b42a4f |
 | 14 | (next) | Summary rollup of open H/M across iters 1–13 | |
+
+---
+
+## Iteration 14 — Rollup open High/Medium (2026-12-20)
+
+Consolidated from iters 1–13. **Code was not changed** during this audit series.
+
+### High (fix or confirm)
+
+| ID | Title | Where | Risk if abused | Suggested fix direction |
+|----|-------|-------|----------------|-------------------------|
+| **H5/H6** | Host-mutating API without session on shared mTLS mux | `api_aptguard.go` apply/scan; `api_stack.go` watchdog (+ peers with any client cert) | Compromised **edge/secondary client cert** can aptguard-apply or watchdog primary | `requireSession` or explicit **role/CN allowlist** (operator vs agent) on all host mutations; never “any client cert = ops” |
+| **H1** | Widget `From.ID == 0` bypasses admin check | `widget_core.go` handleWidgetQuery | Forged/odd client payloads when widgets on | Reject `From.ID == 0` when admin set; same as classic strictness |
+| **H2** | Shell in build_role extract/build | `cmd/netductor-agent/build_role.go` | Path/cmd injection if workDir/src ever attacker-influenced | `exec.Command` without `bash -lc`; argv only |
+| **H4** | Widget edge revoke/delete TOCTOU | `widget_app.go` `y_edge_rev` / `y_edge_del` use live `focus` | Confirm for A, navigate to B, OK → acts on B | Mirror `y_rv`: `appSetConfirmTarget` on prompt; execute only bound target |
+
+### Medium — real ops / product
+
+| ID | Topic | Note |
+|----|-------|------|
+| **M10/M15** | Backup offsite ack under API flap | Agent retries lastDone; still noisy historically |
+| **M20** | Stale edge agent version after enroll | No hard min-agent gate |
+| **M21** | SSH harden needs OperatorPubKey | Empty key → password may remain |
+| **M24** | Guest “enabled” in json without UCI | Skip/fail stage desync |
+| **M48** | TG classic callback if admin=0 | Open callbacks |
+| **M49** | Classic user revoke no confirm | Instant revoke |
+| **M51** | CLI `--dry-run` incomplete | Only edge/secondary systematically |
+| **M18** | uplink-AB ufw best-effort | Silent closed ports |
+
+### Medium / Low — residual, by design, or cosmetic
+
+| ID | Note |
+|----|------|
+| **M11** | stack/status, bot-status, health readable with any client cert — soft recon |
+| **M43** | Custom DNS URL CR/LF residual |
+| **M45** | Metrics history limit unbounded upper |
+| **M55/M60** | Session/secret write non-atomic vs statefile |
+| **M62–M66** | Widgets off; enroll DMZ; classic edge id-in-callback OK |
+| **L1–L9** | Debt, dual health, cosmetic |
+
+### Explicitly OK / BY DESIGN (do not treat as bugs)
+
+- mTLS `RequireAndVerifyClientCert` + revoke check  
+- Session hash-at-rest, loopback issue, jobs type allowlist  
+- Registry `127.0.0.1:5000`, release import SHA for `netductor*`  
+- Custom blocklist URL anti-SSRF  
+- Cleanup GET = dry-run  
+- Recovery HTTP only when armed + Bearer + TTL  
+- Enroll bootstrap/recovery + pending without agent token  
+- Classic edge confirm embeds device id  
+- Channel RTT sustained thresholds  
+
+### Priority recommendation (when leaving audit-only mode)
+
+1. **H5/H6** — highest fleet impact  
+2. **H4** + **H1** — TG destructive safety (widgets off mitigates somewhat)  
+3. **H2** — build_role shell  
+4. **M21/M24/M20** — edge deploy automation parity  
+5. **M51** — dry-run consistency  
+6. Ship release **> 0.9.796** for fleet Apply UI / secondary download already on main  
+
+### Coverage map (this audit)
+
+| Iter | Area |
+|------|------|
+| 1–3 | Architecture, H1/H2/H4 seed |
+| 4 | API mux auth gap H5 |
+| 5 | uplink-AB, channels |
+| 6 | edge provision, guest, SSH, integrity |
+| 7 | NVR, notify |
+| 8 | git ship, canary, recovery |
+| 9 | migrate, release, registry, jobs |
+| 10 | DNS/blocky, svcpaths, metrics, cleanup |
+| 11 | TG classic, CLI dry-run, doctor |
+| 12 | session, paths, statefile, httpx |
+| 13 | widget + enroll reconfirm |
+| 14 | This rollup |
+
+### Next (iter 15+)
+
+Optional deeper passes: `internal/vpn` config gen vs sing-box 1.14 docs line-by-line; fleet prepare/commit race tests; secondary agent cmd handler exhaustiveness — only if product needs another audit wave. **Fix phase starts when operator asks to leave audit-only.**
 
 
