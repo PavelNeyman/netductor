@@ -102,7 +102,8 @@ Read `withSecurity`, `requireSession`, edge enroll token issuance, secondary mTL
 5. **M21 / M24 / M20** — edge SSH harden, guest UCI, agent version floor  
 6. **M51** — CLI dry-run parity  
 7. **M10/M15** — backup ack under API flap  
-8. Ship **release > 0.9.796** (fleet Apply UI + secondary download already on main)  
+8. **M69** — commit already-at-version marks applyOK despite egress fleetErr  
+9. Ship **release > 0.9.796** (fleet Apply UI + secondary download already on main)  
 
 See **Iteration 14** for full rollup.
 
@@ -142,7 +143,8 @@ Enumerate all `case "y_*"` in `cmd/netductor-tg`; check ConfirmTarget vs Focus.
 | 12 | 2026-12-20 | session, paths, statefile, httpx | 7621cbe |
 | 13 | 2026-12-20 | widget residual H1/H4, enroll DMZ | 0b42a4f |
 | 14 | 2026-12-20 | Rollup open H/M + coverage map | ea9cc8e |
-| 15 | (optional) | Deeper VPN 1.14 / fleet race / secondary cmd exhaust | |
+| 15 | 2026-12-20 | fleet races, secondary cmd, VPN 1.14 markers | be8cc89 |
+| 16 | (optional) | Stop or re-open on request | |
 
 ---
 
@@ -512,5 +514,37 @@ Consolidated from iters 1–13. **Code was not changed** during this audit serie
 ### Next (iter 15+)
 
 Optional deeper passes: `internal/vpn` config gen vs sing-box 1.14 docs line-by-line; fleet prepare/commit race tests; secondary agent cmd handler exhaustiveness — only if product needs another audit wave. **Fix phase starts when operator asks to leave audit-only.**
+
+---
+
+## Iteration 15 — fleet races, secondary cmd parity, VPN 1.14 markers (2026-12-20)
+
+### Method
+`PrepareLocal` / `ReadyFresh` / `PrepareFleetStrict` / `CommitFromStage`; `runAgentCmd` vs `allowedSecondaryCmd`; client/secondary builders for `default_domain_resolver`, reject actions, DNS type+server.
+
+### Findings
+
+| ID | Area | Finding | Status |
+|----|------|---------|--------|
+| **M67** | Fleet prepare | `WriteReady` during download uses state **download/failed**, not **ready**. `ReadyFresh` requires `State==ready` && `SHA_OK` — commit cannot install mid-download. | OK |
+| **M68** | Fleet strict barrier | Offline secondary aborts prepare before staging fleet-wide. | OK |
+| **M69** | Commit already-at-version | If control already on tag, still queues egress upgrades; **zero online secondaries → error**. Sets `applyOK=true` while returning `fleetErr` so `FinishNodeApply(true)` can mark success despite egress failure. | OPEN product/logic |
+| **M70** | Secondary allowlist | `allowedSecondaryCmd` mirrors `runAgentCmd` (reboot, upgrade, prepare:, install:singbox, restart allowlist, …). Unknown cmds rejected at queue. | OK |
+| **M71** | VPN clientcfg | Tests assert no legacy inbound sniff / block outbound; reject via route **action**. `default_domain_resolver` set on client/secondary/primary paths (1.12+). | OK residual |
+| **M72** | secondary_builders DNS | type+server style comments for 1.12/1.14; WG under endpoints for AB (iter 5). | OK residual |
+| **M73** | WaitPrepareEgress | Filters by LastCmdAt vs QueuedAt (−2s skew); timeout 15m default. Residual: stuck pending if agent never reports. | residual |
+
+### Positive
+- Stage binaries size/hash checked before install  
+- Secondary pin path avoids full `install singbox` (config rewrite)  
+- Fleet prepare does not mark ready until both assets hashed  
+
+### Cross-links
+- Does **not** close H5 (API auth) or H4 (widget focus)  
+- Release > 0.9.796 still needed for TG fleet UI simplification on deployed bots  
+
+### Iteration log
+| 15 | 2026-12-20 | fleet races, secondary cmd parity, VPN 1.14 markers | be8cc89 |
+| 16 | (optional) | Stop or re-open only on operator request | |
 
 
