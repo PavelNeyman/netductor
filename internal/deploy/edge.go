@@ -34,7 +34,8 @@ type EdgeOpts struct {
 	GuestSSID       string
 	GuestPIN        string
 	GuestPSK        string
-	GuestVisible    bool // true = broadcast SSID (default for forms); false = hidden
+	GuestVisible      bool // true = broadcast SSID; false only when GuestHideExplicit
+	GuestHideExplicit bool // true only when operator set guest_hidden; empty → visible (M24)
 	// Optional first-boot network (applied via UCI on router + edge template)
 	NetConfigure bool
 	LANIP        string
@@ -211,6 +212,8 @@ func applyGuestOnEdge(o EdgeOpts) error {
 	psk := o.GuestPSK
 	// Persist guest into edge template only when we have a device id (day-2 apply_template).
 	// First-boot source of truth is SSH guest enable below.
+	// M24: SSID visible by default; hide only when guest_hidden was explicit.
+	hidden := o.GuestHideExplicit && !o.GuestVisible
 	if o.PrimaryHost != "" && strings.TrimSpace(o.DeviceID) != "" {
 		_ = edge.BindTemplate(o.DeviceID, "default", map[string]any{
 			"guest": map[string]any{
@@ -218,7 +221,7 @@ func applyGuestOnEdge(o EdgeOpts) error {
 				"ssid":     ssid,
 				"desk_pin": pin,
 				"psk":      psk,
-				"hidden":   !o.GuestVisible,
+				"hidden":   hidden,
 			},
 		})
 		_ = edge.EnqueueCmd(o.DeviceID, "apply_template", "")
@@ -228,10 +231,10 @@ func applyGuestOnEdge(o EdgeOpts) error {
 	if psk != "" {
 		cmd += " --psk=" + shellQuote(psk)
 	}
-	if o.GuestVisible {
-		cmd += " --hidden=0"
-	} else {
+	if hidden {
 		cmd += " --hidden=1"
+	} else {
+		cmd += " --hidden=0"
 	}
 	out, err := runSSHOnPort(factorySSHPort(), o.RouterPass, o.PrimaryKey, o.RouterUser, o.RouterHost, cmd, "")
 	if err != nil {

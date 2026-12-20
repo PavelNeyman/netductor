@@ -441,7 +441,9 @@ func runEdgeProvision(ctx context.Context, j *jobs.Job, appendLog func(string), 
 	}
 	// Default visible SSID (GuestVisible=true). Only hide when guest_hidden is explicit yes/1/true.
 	if s.GuestEnable {
-		s.GuestVisible = guestSSIDVisible(strParam(j.Params, "guest_hidden", "GuestHidden"))
+		gh := strParam(j.Params, "guest_hidden", "GuestHidden")
+		s.GuestVisible = guestSSIDVisible(gh)
+		s.GuestHideExplicit = strings.TrimSpace(gh) != ""
 	}
 	if truthyParam(j.Params, "overlay_ext", "OverlayExt") {
 		s.OverlayExt = true

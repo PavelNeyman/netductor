@@ -96,7 +96,15 @@ func runGuestCLI(args []string) {
 		}
 		// reload without plaintext pin
 		gc, _ = guest.LoadConfig(guestConfigPath())
-		fmt.Println(applyGuestNetwork(gc, stage))
+		note := applyGuestNetwork(gc, stage)
+		fmt.Println(note)
+		// M24: do not leave enabled=true if UCI did not land
+		if strings.HasPrefix(note, "guest:") || uciBatchFailed(note) {
+			gc.Enabled = false
+			_ = guest.SaveConfig(guestConfigPath(), gc)
+			fmt.Fprintln(os.Stderr, "guest enable failed — config rolled back to enabled=false")
+			os.Exit(1)
+		}
 		if stage {
 			fmt.Println("guest UCI staged (no reload); reboot applies Wi‑Fi; agent binds desk/captive after boot")
 		} else {

@@ -96,6 +96,7 @@ Commands (from VPS):
 	mtlsRefreshBackupActive = edgeMTLSBackupsPresent()
 	startRecoveryHTTP(&cfg)
 	startGuestHTTP(&cfg)
+	reconcileGuestOnBoot()
 
 	// Offline-first: apply local UCI overlay even with no WAN.
 	applyLocalOverlayOnce()

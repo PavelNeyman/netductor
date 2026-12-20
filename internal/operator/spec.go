@@ -175,6 +175,7 @@ type EdgeSpec struct {
 	GuestEnable                                  bool
 	GuestSSID, GuestPIN, GuestPSK                string
 	GuestVisible                                 bool
+	GuestHideExplicit                            bool // guest_hidden param was set (M24)
 	BootstrapToken                               string
 	OperatorPubKey                               string
 	MTLSCAFile, MTLSCertFile, MTLSKeyFile        string
@@ -204,7 +205,8 @@ func (e EdgeSpec) toDeploy() deploy.EdgeOpts {
 		WiFiSSID24: e.WiFiSSID24, WiFiKey24: e.WiFiKey24,
 		WiFiSSID5: e.WiFiSSID5, WiFiKey5: e.WiFiKey5,
 		GuestEnable: e.GuestEnable, GuestSSID: e.GuestSSID, GuestPIN: e.GuestPIN, GuestPSK: e.GuestPSK,
-		GuestVisible:   e.GuestVisible,
+		GuestVisible:      e.GuestVisible,
+		GuestHideExplicit: e.GuestHideExplicit,
 		BootstrapToken: e.BootstrapToken, MTLSCAFile: e.MTLSCAFile, MTLSCertFile: e.MTLSCertFile, MTLSKeyFile: e.MTLSKeyFile,
 		OperatorPubKey: e.OperatorPubKey,
 		WANProto:       e.WANProto, WANIP: e.WANIP, WANMask: e.WANMask, WANGateway: e.WANGateway, WANDNS: e.WANDNS,

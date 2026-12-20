@@ -100,7 +100,7 @@ Read `withSecurity`, `requireSession`, edge enroll token issuance, secondary mTL
 3. ~~H1~~ **fixed**  
 4. ~~H2~~ **fixed**  
 5. ~~M69~~ **fixed**; ~~M48/M49/M20~~ **fixed**; M21 verified fail-closed  
-6. **M24** — guest UCI vs json (still open)  
+6. ~~M24~~ **fixed** 2026-12-20 (PARTIAL + visible default + reconcile)  
 7. **M51** — broader CLI dry-run parity (partial: vpn apply has dry-run)  
 8. **M10/M15** — backup ack residual  
 9. Ship **release > 0.9.796** with these fixes  
@@ -567,4 +567,18 @@ Code changes (left audit-only mode):
 | **M51** | vpn apply already has `--dry-run` path; broader CLI parity deferred |
 | **M24/M10** | Deferred (needs deploy integration tests / already has retry) |
 
+---
+
+## Fix batch M24 guest (2026-12-20)
+
+Agreed: soft PARTIAL (optional guest), default **visible** SSID.
+
+| Change | Detail |
+|--------|--------|
+| **Default visible** | `GuestHideExplicit` — hide only if `guest_hidden` was set; empty → broadcast |
+| **Soft deploy** | `applyGuestOnEdge` fail → warn PARTIAL, continue deploy, overlay `partial_fail` |
+| **Rollback enabled** | agent `guest enable` / template: UCI fail → `enabled=false` in guest.json |
+| **Reconcile** | agent boot: if enabled but `network.guest` missing → one re-apply |
+
+Still open elsewhere: M51 dry-run breadth, M10/M15 backup ack noise.
 

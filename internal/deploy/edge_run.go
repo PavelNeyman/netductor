@@ -353,7 +353,14 @@ echo KEY:$(b64 "$DIR/client.key")
 	}
 	if o.GuestEnable {
 		if err := applyGuestOnEdge(o); err != nil {
-			return fmt.Errorf("guest stage: %w", err)
+			// M24: guest is optional — do not fail whole deploy; PARTIAL + agent reconciles after reboot.
+			fmt.Fprintf(os.Stderr, "warn: guest stage failed (PARTIAL, will retry after reboot if agent up): %v\n", err)
+			o.GuestEnable = false // avoid assuming live guest for later steps
+			if strings.TrimSpace(o.DeviceID) != "" {
+				_ = edge.BindTemplate(o.DeviceID, "default", map[string]any{
+					"guest": map[string]any{"enabled": false, "partial_fail": true},
+				})
+			}
 		}
 	}
 	if o.ApplyExpand {

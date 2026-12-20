@@ -250,6 +250,7 @@ func EdgeFromFields(get FieldGetter) EdgeSpec {
 		PPPoEAC:              get("pppoe_ac"),
 		GuestEnable:          yesish(get("guest")),
 		GuestVisible:         guestSSIDVisible(get("guest_hidden")),
+		GuestHideExplicit:    strings.TrimSpace(get("guest_hidden")) != "",
 		GuestSSID:            strings.TrimSpace(get("guest_ssid")),
 		GuestPIN:             get("guest_pin"),
 		GuestPSK:             get("guest_psk"),
