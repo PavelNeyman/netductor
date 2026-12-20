@@ -72,7 +72,9 @@ func applyGuestFromTemplate(tmpl map[string]any) string {
 	gc, _ = guest.LoadConfig(guestConfigPath())
 	note := applyGuestNetwork(gc, false)
 	if strings.HasPrefix(note, "guest:") || uciBatchFailed(note) {
-		return "template: guest apply failed: " + note
+		gc.Enabled = false
+		_ = guest.SaveConfig(guestConfigPath(), gc)
+		return "template: guest apply failed (enabled=false): " + note
 	}
 	return "\nguest enabled: " + note
 }
