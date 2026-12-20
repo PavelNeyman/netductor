@@ -377,10 +377,13 @@ func ensureSingBoxPinAfterCommit() error {
 	} else {
 		fmt.Fprintln(os.Stderr, "stack commit: sing-box pin unchanged, skip restart")
 	}
-	if err := integrity.UpdateFileHashes([]string{"/usr/local/bin/sing-box"}); err != nil {
-		return fmt.Errorf("integrity sing-box: %w", err)
+	// Refresh integrity when binary may have changed; skip no-op pin to avoid churn.
+	if before != after {
+		if err := integrity.UpdateFileHashes([]string{"/usr/local/bin/sing-box"}); err != nil {
+			return fmt.Errorf("integrity sing-box: %w", err)
+		}
+		fmt.Fprintln(os.Stderr, "stack commit: sing-box at pin, integrity updated")
 	}
-	fmt.Fprintln(os.Stderr, "stack commit: sing-box at pin, integrity updated")
 	return nil
 }
 

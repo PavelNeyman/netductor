@@ -247,19 +247,22 @@ func handleVersionsCB(token string, chat int64, msgID int, data string) {
 			return
 		}
 		// Share debounce with widget v_apply (same package-level vApply*).
+		// Stamp only after successful schedule — failed schedule must remain retryable.
 		vApplyMu.Lock()
 		if tag == vApplyLastTag && time.Since(vApplyLastAt) < 2*time.Minute {
 			vApplyMu.Unlock()
 			reply(token, chat, msgID, "⏳ already scheduled <code>"+esc(tag)+"</code> — wait", versionsKeyboard())
 			return
 		}
-		vApplyLastTag = tag
-		vApplyLastAt = time.Now()
 		vApplyMu.Unlock()
 		var lines []string
 		if err := stack.ScheduleApply(tag); err != nil {
 			lines = append(lines, "fleet: ❌ "+err.Error())
 		} else {
+			vApplyMu.Lock()
+			vApplyLastTag = tag
+			vApplyLastAt = time.Now()
+			vApplyMu.Unlock()
 			lines = append(lines, "fleet: ⏳ prepare→commit scheduled "+tag)
 		}
 		body := "⬇️ <b>Apply</b>" + "\n" + "<pre>" + esc(strings.Join(lines, "\n")) + "</pre>"

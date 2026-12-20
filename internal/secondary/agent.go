@@ -903,7 +903,7 @@ func secondaryPrepare(tag string) (bool, string) {
 		dest := filepath.Join(stageRoot, asset)
 		url := base + asset
 		mode := os.FileMode(0)
-		if !strings.Contains(strings.ToUpper(asset), "SHA256") {
+		if asset != "SHA256SUMS" {
 			mode = 0o755
 		}
 		if err := download.Get(url, dest, download.Options{Timeout: 3 * time.Minute, FileMode: mode}); err == nil {
@@ -1033,7 +1033,7 @@ func secondaryUpgrade(tag string) (bool, string) {
 		url := base + asset
 		// Prefer pure Go HTTPS (no curl/wget dependency on minimal images).
 		mode := os.FileMode(0)
-		if !strings.Contains(strings.ToUpper(asset), "SHA256") {
+		if asset != "SHA256SUMS" {
 			mode = 0o755
 		}
 		if err := download.Get(url, dest, download.Options{Timeout: 3 * time.Minute, FileMode: mode}); err == nil {
