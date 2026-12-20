@@ -64,7 +64,8 @@ Read `withSecurity`, `requireSession`, edge enroll token issuance, secondary mTL
 
 | ID | Area | Finding | Status |
 |----|------|---------|--------|
-| **H3** | (re-check) TG destructive | Older review claimed `y_rv` used live `focus` (TOCTOU). **Current code** binds `ConfirmTarget` at `rv`/`es_fmt` and `y_rv`/`y_fmt` use `appGetConfirmTarget()`. Treat prior H2-TOCTOU as **FIXED** unless another path still uses Focus. | FIXED in tree (VERIFY all y_*) |
+| **H3** | TG user revoke/format | `y_rv` / `y_fmt` use `ConfirmTarget` bound at prompt. | FIXED |
+| **H4** | TG edge revoke/delete | `y_edge_rev` / `y_edge_del` use **live `focus`**, not `ConfirmTarget`. Open card B after confirm UI for A → can revoke/delete **B**. Same class as historical TOCTOU. | OPEN |
 
 ### Medium
 
@@ -96,17 +97,35 @@ Read `withSecurity`, `requireSession`, edge enroll token issuance, secondary mTL
 
 1. **H1** — widget reject `From.ID == 0` when admin set  
 2. **H2** — remove shell from `build_role` extract/build  
-3. **M10** — harden backup_pull ack under API flap (if still reproduced)  
-4. **M6** — checklist: every new `/api/*` mutation has session or peer auth  
-5. Ship **release > 0.9.796** for fleet Apply UI + secondary download + pin fixes  
+3. **H4** — `y_edge_rev` / `y_edge_del` bind `ConfirmTarget` (same as `y_rv`)  
+4. **M10** — harden backup_pull ack under API flap (if still reproduced)  
+5. **M6** — checklist: every new `/api/*` mutation has session or peer auth  
+6. Ship **release > 0.9.796** for fleet Apply UI + secondary download + pin fixes  
 
 ---
 
-## Iteration log
+## Iteration 3 — remaining y_* + edge destructive (2026-12-20)
+
+### Method
+Enumerate all `case "y_*"` in `cmd/netductor-tg`; check ConfirmTarget vs Focus.
+
+### Findings
+| Handler | Binding | Status |
+|---------|---------|--------|
+| y_rv | ConfirmTarget | OK |
+| y_fmt | ConfirmTarget | OK |
+| y_rst | BackupName one-shot | OK |
+| y_rb | ConfirmTarget / RebootTarget / Focus fallback | OK-ish (prefer no Focus fallback) |
+| y_rbk | stack rollback (no target) | OK |
+| **y_edge_rev** | **focus at tap** | **H4 OPEN** |
+| **y_edge_del** | **focus at tap** | **H4 OPEN** |
+
+### Iteration log
 
 | Iter | Date | Focus | Tip |
 |------|------|--------|-----|
 | 1 | 2026-12-20 | Surface scan, stack/TG apply, secondary download | ddfa1ca |
 | 2 | 2026-12-20 | API security model, enroll, TG confirm, VPN gen | ddfa1ca |
-| 3 | (next) | Remaining y_* confirms, firewall post-apply, backup race, live config parity | |
+| 3 | 2026-12-20 | y_* confirm binding audit | 8cabe2f |
+| 4 | (next) | Firewall post-apply, backup race, secondary cmd allowlist, API route auth sample | |
 
