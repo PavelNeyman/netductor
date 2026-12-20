@@ -129,7 +129,8 @@ Enumerate all `case "y_*"` in `cmd/netductor-tg`; check ConfirmTarget vs Focus.
 | 2 | 2026-12-20 | API security model, enroll, TG confirm, VPN gen | ddfa1ca |
 | 3 | 2026-12-20 | y_* confirm binding audit | 8cabe2f |
 | 4 | 2026-12-20 | API auth vs mTLS single mux, firewall, secondary cmds | e44b640 |
-| 5 | (next) | VPN apply path, uplink-ab, channels/alerts, edge provision modules | |
+| 5 | 2026-12-20 | uplink-AB, channels, edge agent version | 9311d02 |
+| 6 | (next) | Edge provision modules, guest WiFi, SSH harden, integrity/baseline | |
 
 ---
 
@@ -180,5 +181,29 @@ Enumerate all `case "y_*"` in `cmd/netductor-tg`; check ConfirmTarget vs Focus.
 3. **H2** — build_role shell  
 4. **H4** — y_edge_rev / y_edge_del ConfirmTarget  
 5. **M10/M15** — backup ack under API flap  
-6. Release lag vs main  
+6. Release lag vs main
+
+---
+
+## Iteration 5 — VPN uplink-AB, channels alerts, edge agent (2026-12-20)
+
+### Method
+Spot-read `uplink_ab.go` / `secondary_box.go` WG shape, channel alert thresholds/tests, edge agent version fields.
+
+### Findings
+
+| ID | Area | Finding | Status |
+|----|------|---------|--------|
+| **M17** | uplink-AB WG | Primary WG material is under **`endpoints`** (`type: wireguard`), not invalid outbound peers — aligns with sing-box 1.12+. Secondary rewrite strips AB if `sing-box check` fails (safety net). | OK residual |
+| **M18** | uplink-AB ufw | Best-effort `ufw allow` for AB ports; soft-ignore errors — can leave ports closed without hard fail. | OPEN soft |
+| **M19** | Channels RTT | Sustained thresholds (C2 crit ≥1000ms ×3, face dial higher); tests for anti-single-sample flap. Historical TG noise was pre-threshold or different constants — current code is intentional. | BY DESIGN |
+| **M20** | Edge agent version | Store accepts `agent`/`version` from heartbeat; no hard pin reject of old agent on enroll — old **0.9.401** can stay enrolled after control jumps (ops: upgrade edge separately). | OPEN product |
+
+### Positive
+- AB config self-heals off invalid secondary JSON via check+rewrite
+- Channel alerts require sustained samples before crit/incident
+
+### Iteration log addendum
+| 5 | 2026-12-20 | uplink-AB, channels, edge agent version | 9311d02 |
+
 
