@@ -134,7 +134,8 @@ Enumerate all `case "y_*"` in `cmd/netductor-tg`; check ConfirmTarget vs Focus.
 | 7 | 2026-12-20 (partial) | NVR clip token, notify | 09b4540 |
 | 8 | 2026-12-20 | git ship, canary/policy, secondary recovery | 90489c0 |
 | 9 | 2026-12-20 | migrate, release, registry, jobs, smoke, onboard | dfd6f84 |
-| 10 | (next) | DNS/blocky, svcpaths/failover, metrics, cleanup | |
+| 10 | 2026-12-20 | DNS/blocky, svcpaths, metrics, cleanup | b2baa4a |
+| 11 | (next) | TG classic handlers, CLI dry-run gaps, doctor/heal | |
 
 ---
 
@@ -311,5 +312,33 @@ Session checks on migrate/release/registry/jobs/smoke/devices/onboard; jobs type
 ### Iteration log
 | 9 | 2026-12-20 | migrate, release, registry, jobs, smoke, onboard | dfd6f84 |
 | 10 | (next) | DNS/blocky, svcpaths/failover, metrics/history, cleanup | |
+
+---
+
+## Iteration 10 — DNS/blocky, svcpaths/failover, metrics, cleanup (2026-12-20)
+
+### Method
+Session on dns/svc-paths/cleanup/metrics APIs; custom list URL validator + tests; cleanup dry-run; failover tick; metrics History limit.
+
+### Findings
+
+| ID | Area | Finding | Status |
+|----|------|---------|--------|
+| **M41** | DNS / svc-paths / cleanup / metrics APIs | Sampled routes use **`requireSession`**. | OK |
+| **M42** | Custom blocklist URL | `https` only; rejects credentials, localhost, private/link-local IPs; tests cover bad cases. Mitigates SSRF into blocky fetch. | OK |
+| **M43** | Custom URL → YAML | URL written as list item; no explicit ban on CR/LF in host/path (parser usually rejects). Residual injection if validation ever loosened. | OPEN residual low |
+| **M44** | Cleanup API | GET = dry-run (`Run(false)`); POST needs `apply: true` to mutate. | OK |
+| **M45** | Metrics history | Session required; `limit` defaults 180, no hard max — huge limit could stress memory on large history.jsonl. | OPEN low |
+| **M46** | Svc-paths failover | API + timer; anti-flap thresholds in state; bootstrap health timer falls back if agent down. | OK residual |
+| **M47** | Blocky reload | Prefers HTTP refresh on 127.0.0.1:4000; fallback restart. | OK |
+
+### Positive
+- DNS list catalog vs custom URL split with audit logs
+- Failover lock/tick design documented in code comments
+- Cleanup safe default on GET
+
+### Iteration log
+| 10 | 2026-12-20 | DNS/blocky, svcpaths, metrics, cleanup | b2baa4a |
+| 11 | (next) | TG classic handlers (non-widget), CLI dry-run gaps, doctor/heal | |
 
 
