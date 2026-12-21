@@ -343,6 +343,17 @@ func decryptFile(inPath, outPath, pass string) error {
 	return os.Chmod(outPath, 0o600)
 }
 
+// stackApplyUnitActive is true while fleet/control apply systemd unit is running.
+// Suppress TG on pre-apply backup_pull timeout; RetryBackupOffsite follows.
+func stackApplyUnitActive() bool {
+	out, err := exec.Command("systemctl", "is-active", "netductor-stack-apply.service").Output()
+	if err != nil {
+		return false
+	}
+	s := strings.TrimSpace(string(out))
+	return s == "active" || s == "activating"
+}
+
 // WaitForBackupPull waits for online secondaries to ack backup_pull with key=ok.
 // If cmdID is non-empty, accept: LastCmdLog has cmd_id=<id>, or LastCmd is backup_pull:<id>.
 // Default timeout is long enough for ~25–50 MiB over the service plane.
@@ -528,11 +539,14 @@ func Backup() (string, error) {
 			notify.ClearAlert("backup-offsite")
 			_ = os.Remove(failMark)
 		} else {
-			// Pre-apply pull often races API restart; do not TG-alert yet.
-			// RetryBackupOffsite after apply is the operator-visible gate.
-			msg := fmt.Sprintf("Backup offsite pending: targets=%d queued=%d acked=%d pending=%d offline=%d (retry after apply)", n, n, acked, pending, offline)
+			msg := fmt.Sprintf("Backup offsite pending: targets=%d queued=%d acked=%d pending=%d offline=%d", n, n, acked, pending, offline)
 			fmt.Fprintln(os.Stderr, msg)
 			_ = os.WriteFile(failMark, []byte(msg+"\n"), 0o600)
+			// During stack apply unit, RetryBackupOffsite is the TG gate.
+			// Manual/API backup has no automatic retry — soft alert for operator.
+			if !stackApplyUnitActive() {
+				notify.AlertOnce("backup-offsite", "⚠️ "+msg+" — check secondary agent / re-run backup")
+			}
 		}
 	} else if len(secondary.List()) == 0 {
 		fmt.Fprintln(os.Stderr, "backup: no secondary devices registered — skip offsite pull")
