@@ -528,10 +528,11 @@ func Backup() (string, error) {
 			notify.ClearAlert("backup-offsite")
 			_ = os.Remove(failMark)
 		} else {
-			msg := fmt.Sprintf("🔴 Backup offsite: targets=%d queued=%d acked=%d pending=%d offline=%d", n, n, acked, pending, offline)
+			// Pre-apply pull often races API restart; do not TG-alert yet.
+			// RetryBackupOffsite after apply is the operator-visible gate.
+			msg := fmt.Sprintf("Backup offsite pending: targets=%d queued=%d acked=%d pending=%d offline=%d (retry after apply)", n, n, acked, pending, offline)
 			fmt.Fprintln(os.Stderr, msg)
-			notify.AlertOnce("backup-offsite", msg)
-			_ = os.WriteFile(failMark, []byte(msg), 0o600)
+			_ = os.WriteFile(failMark, []byte(msg+"\n"), 0o600)
 		}
 	} else if len(secondary.List()) == 0 {
 		fmt.Fprintln(os.Stderr, "backup: no secondary devices registered — skip offsite pull")

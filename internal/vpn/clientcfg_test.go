@@ -42,6 +42,15 @@ func TestSingBoxClientJSON_RUDirect(t *testing.T) {
 	if !strings.Contains(s, `"action": "sniff"`) {
 		t.Fatal("expected route sniff action")
 	}
+	if strings.Contains(s, `"download_detour"`) {
+		t.Fatal("deprecated download_detour still present")
+	}
+	if !strings.Contains(s, `"http_client"`) {
+		t.Fatal("expected rule-set http_client (1.14+)")
+	}
+	if !strings.Contains(s, `"http_clients"`) {
+		t.Fatal("expected top-level http_clients")
+	}
 	inbounds, _ := m["inbounds"].([]any)
 	if len(inbounds) == 0 {
 		t.Fatal("no inbounds")
@@ -57,6 +66,10 @@ func TestSingBoxClientJSON_RUDirect(t *testing.T) {
 	ca, _ := exp["clash_api"].(map[string]any)
 	if ca == nil || ca["external_controller"] == nil {
 		t.Fatal("missing clash_api.external_controller")
+	}
+	cf, _ := exp["cache_file"].(map[string]any)
+	if cf == nil || cf["enabled"] != true {
+		t.Fatal("expected experimental.cache_file.enabled for remote rule-sets")
 	}
 }
 

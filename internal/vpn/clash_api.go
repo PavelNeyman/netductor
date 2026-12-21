@@ -91,6 +91,10 @@ func AttachClientExperimentalClashAPI(cfg map[string]any) {
 			"external_controller": addr,
 			"secret":              "",
 		},
+		// Cache remote rule-sets (geoip) across restarts — recommended with type=remote.
+		"cache_file": map[string]any{
+			"enabled": true,
+		},
 	}
 }
 
