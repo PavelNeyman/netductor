@@ -17,6 +17,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"sort"
+	"strconv"
 	"strings"
 	"time"
 
@@ -343,15 +344,40 @@ func decryptFile(inPath, outPath, pass string) error {
 	return os.Chmod(outPath, 0o600)
 }
 
-// stackApplyUnitActive is true while fleet/control apply systemd unit is running.
-// Suppress TG on pre-apply backup_pull timeout; RetryBackupOffsite follows.
-func stackApplyUnitActive() bool {
+// stackApplyInProgress: TG/API use systemd unit; CLI foreground apply uses apply.lock only.
+// Suppress soft TG on pre-apply backup_pull timeout; RetryBackupOffsite follows in apply trains.
+func stackApplyInProgress() bool {
 	out, err := exec.Command("systemctl", "is-active", "netductor-stack-apply.service").Output()
+	if err == nil {
+		s := strings.TrimSpace(string(out))
+		if s == "active" || s == "activating" {
+			return true
+		}
+	}
+	const lockPath = "/var/lib/netductor/stack/apply.lock"
+	b, err := os.ReadFile(lockPath)
 	if err != nil {
 		return false
 	}
-	s := strings.TrimSpace(string(out))
-	return s == "active" || s == "activating"
+	parts := strings.SplitN(strings.TrimSpace(string(b)), "\t", 3)
+	if len(parts) < 2 {
+		return false
+	}
+	ts, err := time.Parse(time.RFC3339, parts[0])
+	if err != nil {
+		return false
+	}
+	// Live PID from lock (written by TryAcquireApplyLock).
+	if len(parts) >= 3 {
+		if pid, e := strconv.Atoi(strings.TrimSpace(parts[2])); e == nil && pid > 1 {
+			if err := exec.Command("kill", "-0", strconv.Itoa(pid)).Run(); err == nil {
+				return true
+			}
+		}
+	}
+	// Legacy lock without PID: honor short TTL (same order as stack.ApplyInProgress).
+	age := time.Since(ts)
+	return age >= 0 && age < 8*time.Minute
 }
 
 // WaitForBackupPull waits for online secondaries to ack backup_pull with key=ok.
@@ -544,7 +570,7 @@ func Backup() (string, error) {
 			_ = os.WriteFile(failMark, []byte(msg+"\n"), 0o600)
 			// During stack apply unit, RetryBackupOffsite is the TG gate.
 			// Manual/API backup has no automatic retry — soft alert for operator.
-			if !stackApplyUnitActive() {
+			if !stackApplyInProgress() {
 				notify.AlertOnce("backup-offsite", "⚠️ "+msg+" — check secondary agent / re-run backup")
 			}
 		}
