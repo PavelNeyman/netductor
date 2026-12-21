@@ -926,7 +926,12 @@ func secondaryPrepare(tag string) (bool, string) {
 			}
 		}
 		st, err := os.Stat(dest)
-		if err != nil || st.Size() < 1024 {
+		minSz := int64(1024)
+		if asset == "SHA256SUMS" {
+			// Text manifest is often ~0.9–1.1 KiB; 1024 rejected valid v0.9.797 sums (1013 B).
+			minSz = 64
+		}
+		if err != nil || st.Size() < minSz {
 			return "", fmt.Errorf("%s missing or too small", asset)
 		}
 		return dest, nil
