@@ -107,7 +107,11 @@ if [ -z "${GITHUB_TOKEN:-}" ]; then
 fi
 
 API="https://api.github.com/repos/PavelNeyman/netductor"
+# JSON API vs asset download must NOT share Accept: sending both vnd.github+json and
+# application/octet-stream makes GitHub return asset *metadata* JSON — post-upload
+# SHA checks then fail while the binary on the release is fine.
 AUTH=(-H "Authorization: token $GITHUB_TOKEN" -H "Accept: application/vnd.github+json")
+AUTH_BIN=(-H "Authorization: token $GITHUB_TOKEN" -H "Accept: application/octet-stream")
 
 resolve_tag_commit() {
   local tag="$1"
@@ -193,15 +197,32 @@ for a in rel.get("assets",[]):
       upload_fail=1
       continue
     fi
-    curl -fsSL "${AUTH[@]}" -H "Accept: application/octet-stream" \
+    curl -fsSL "${AUTH_BIN[@]}" \
       -o "/tmp/nd-asset-$name" "$API/releases/assets/$asset_id"
     remote_sha=$(sha256sum "/tmp/nd-asset-$name" | awk '{print $1}')
+    remote_sz=$(wc -c < "/tmp/nd-asset-$name" | tr -d " ")
     rm -f "/tmp/nd-asset-$name"
-    if [ "$remote_sha" != "$local_sha" ]; then
-      echo "FAIL: $name already on release but SHA mismatch local=$local_sha remote=$remote_sha" >&2
-      upload_fail=1
-    else
+    if [ "$remote_sha" = "$local_sha" ]; then
       echo "$name already exists and matches SHA256"
+    else
+      echo "WARN: $name exists but SHA mismatch (local=$local_sha remote=$remote_sha size=$remote_sz) — replace"
+      del_code=$(curl -sS -o /tmp/nd-asset-del.json -w "%{http_code}" -X DELETE \
+        "${AUTH[@]}" "$API/releases/assets/$asset_id" || echo 000)
+      if [ "$del_code" != "204" ] && [ "$del_code" != "200" ]; then
+        echo "FAIL: could not delete $name asset id=$asset_id HTTP $del_code" >&2
+        upload_fail=1
+        continue
+      fi
+      code2=$(curl -sS -o /tmp/nd-asset-up.json -w "%{http_code}" -X POST \
+        "${AUTH[@]}" -H "Content-Type: application/octet-stream" \
+        "${UP}?name=${name}" --data-binary @"$f" || echo 000)
+      if [ "$code2" = "201" ] || [ "$code2" = "200" ]; then
+        echo "$name re-uploaded ($code2) sha256=$local_sha"
+      else
+        echo "FAIL: $name re-upload HTTP $code2" >&2
+        head -c 400 /tmp/nd-asset-up.json 2>/dev/null; echo >&2
+        upload_fail=1
+      fi
     fi
   else
     echo "FAIL: $name upload HTTP $code" >&2
@@ -241,7 +262,7 @@ mkdir -p /tmp/nd-rel-dl
 dl_fail=0
 for name in "${REQUIRED_REMOTE[@]}"; do
   id=$(python3 -c 'import json,sys; print(json.load(open("/tmp/nd-asset-ids.json"))[sys.argv[1]])' "$name")
-  curl -fsSL "${AUTH[@]}" -H "Accept: application/octet-stream" \
+  curl -fsSL "${AUTH_BIN[@]}" \
     -o "/tmp/nd-rel-dl/$name" "$API/releases/assets/$id"
   local_sha=$(sha256sum "dist/$name" | awk '{print $1}')
   remote_sha=$(sha256sum "/tmp/nd-rel-dl/$name" | awk '{print $1}')
