@@ -231,12 +231,13 @@ func handleVersionsCB(token string, chat int64, msgID int, data string) {
 		}
 		msg := "⬇️ " + T("ver_confirm") + " <code>" + esc(tag) + "</code>?"
 		if ru {
-			msg += "\n\n<i>Флот: prepare → control → egress → pin sing-box.\nТолько control: CLI <code>stack apply --control-only</code>.</i>"
+			msg += "\n\n<b>Флот</b> — prepare → control → egress → pin\n<b>Control</b> — только primary\n<b>Egress</b> — upgrade:v на online secondary (без prepare)"
 		} else {
-			msg += "\n\n<i>Fleet: prepare → control → egress → sing-box pin.\nControl-only: CLI <code>stack apply --control-only</code>.</i>"
+			msg += "\n\n<b>Fleet</b> — prepare → control → egress → pin\n<b>Control</b> — primary only\n<b>Egress</b> — upgrade:v on online secondaries (no prepare)"
 		}
 		kb := map[string]any{"inline_keyboard": [][]map[string]any{
-			{btn("✅ "+tag, "m:ver:apply:go:"+tag, "primary")},
+			{btn("✅ Fleet "+tag, "m:ver:apply:go:"+tag, "primary")},
+			{btn("Control only", "m:ver:apply:ctl:"+tag, ""), btn("Egress only", "m:ver:apply:eg:"+tag, "")},
 			{btn("⬅️", "m:versions", ""), btn(T("main_menu"), "m:menu", "")},
 		}}
 		reply(token, chat, msgID, msg, kb)
@@ -272,6 +273,79 @@ func handleVersionsCB(token string, chat int64, msgID int, data string) {
 			body += "\n<i>Do not re-tap Apply. Full fleet (online egress).</i>"
 		}
 		reply(token, chat, msgID, body, versionsKeyboard())
+
+	case strings.HasPrefix(data, "m:ver:apply:ctl:"):
+		tag := strings.TrimPrefix(data, "m:ver:apply:ctl:")
+		if _, err := ndupdate.ValidReleaseTag(tag); err != nil {
+			reply(token, chat, msgID, "❌ "+T("ver_bad_tag"), versionsKeyboard())
+			return
+		}
+		vApplyMu.Lock()
+		if tag == vApplyLastTag && time.Since(vApplyLastAt) < 2*time.Minute {
+			vApplyMu.Unlock()
+			reply(token, chat, msgID, "⏳ already scheduled <code>"+esc(tag)+"</code> — wait", versionsKeyboard())
+			return
+		}
+		vApplyMu.Unlock()
+		if err := stack.ScheduleApplyControlOnly(tag); err != nil {
+			reply(token, chat, msgID, "❌ control-only: "+esc(err.Error()), versionsKeyboard())
+			return
+		}
+		vApplyMu.Lock()
+		vApplyLastTag = tag
+		vApplyLastAt = time.Now()
+		vApplyMu.Unlock()
+		body := "⬇️ <b>Control-only</b> scheduled <code>" + esc(tag) + "</code>"
+		if ru {
+			body += "\n<i>Egress не трогается. Для S: Egress only.</i>"
+		} else {
+			body += "\n<i>Egress unchanged. Use Egress only for secondaries.</i>"
+		}
+		reply(token, chat, msgID, body, versionsKeyboard())
+	case strings.HasPrefix(data, "m:ver:apply:eg:"):
+		tag := strings.TrimPrefix(data, "m:ver:apply:eg:")
+		if _, err := ndupdate.ValidReleaseTag(tag); err != nil {
+			reply(token, chat, msgID, "❌ "+T("ver_bad_tag"), versionsKeyboard())
+			return
+		}
+		ver := strings.TrimPrefix(tag, "v")
+		cmd := "upgrade:" + ver
+		var queued, offline, failed []string
+		for _, d := range secondary.List() {
+			id := strings.TrimSpace(d.ID)
+			if id == "" {
+				continue
+			}
+			if !secondary.Online(d, 2*time.Minute) {
+				offline = append(offline, id)
+				continue
+			}
+			if err := secondary.EnqueueCmd(id, cmd); err != nil {
+				failed = append(failed, id+": "+err.Error())
+				continue
+			}
+			queued = append(queued, id)
+		}
+		var b strings.Builder
+		b.WriteString("⬇️ <b>Egress only</b> <code>" + esc(cmd) + "</code>\n")
+		if len(queued) > 0 {
+			b.WriteString("✅ queued: <code>" + esc(strings.Join(queued, ", ")) + "</code>\n")
+		} else {
+			b.WriteString("⚠️ nothing queued\n")
+		}
+		if len(offline) > 0 {
+			b.WriteString("offline: <code>" + esc(strings.Join(offline, ", ")) + "</code>\n")
+		}
+		if len(failed) > 0 {
+			b.WriteString("❌ <code>" + esc(strings.Join(failed, "; ")) + "</code>\n")
+		}
+		if ru {
+			b.WriteString("<i>Без prepare. Смотри secondary status / last_cmd.</i>")
+		} else {
+			b.WriteString("<i>No prepare. Check secondary status / last_cmd.</i>")
+		}
+		reply(token, chat, msgID, b.String(), versionsKeyboard())
+
 	case data == "m:migrate:status":
 		reply(token, chat, msgID, formatMigrateStatusHTML(), versionsKeyboard())
 	case data == "m:migrate:run":
