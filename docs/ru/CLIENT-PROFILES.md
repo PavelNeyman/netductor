@@ -39,7 +39,7 @@ Uplink AB не смешивается с повседневными профил
 - exit **выкл** → оба профиля = IP primary;
 - exit **вкл** → для RU оба ведут себя как 4a (не-RU — IP primary).
 
-На P правила exit только **domain_suffix / domain_keyword** (без `geoip-ru`); «голый» RU IP может выйти с primary.
+На P правила exit: **domain_suffix / domain_keyword**, и **`geoip-ru` → ru-exit**, если есть `/var/lib/netductor/geoip-ru.srs` (как на secondary, local file).
 
 **Remote JSON** берёт **один** secondary (preferred/active). Классический VLESS `/sub/<token>` может перечислить несколько online peer; JSON профиля — один egress.
 

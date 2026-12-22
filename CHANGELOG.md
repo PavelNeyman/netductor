@@ -1,3 +1,8 @@
+## 0.9.812
+
+### Primary ru-exit
+- When exit is on and `/var/lib/netductor/geoip-ru.srs` is present, RU geoip also goes `ru-exit` (alongside domain/keyword rules)
+
 ## 0.9.811
 
 ### Client profiles hardening

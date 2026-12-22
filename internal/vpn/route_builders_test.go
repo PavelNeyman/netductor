@@ -5,7 +5,7 @@ import (
 )
 
 func TestPrimaryRUExitRouteRules(t *testing.T) {
-	rules := primaryRUExitRouteRules()
+	rules := primaryRUExitRouteRules(false)
 	if len(rules) != 2 {
 		t.Fatalf("want 2 rules (suffix + keyword), got %d", len(rules))
 	}
@@ -44,9 +44,27 @@ func TestPrimaryRUExitRouteRules(t *testing.T) {
 	}
 }
 
+func TestPrimaryRUExitRouteRulesWithGeo(t *testing.T) {
+	rules := primaryRUExitRouteRules(true)
+	if len(rules) != 3 {
+		t.Fatalf("want 3 rules with geo, got %d", len(rules))
+	}
+	geo, ok := rules[2].(map[string]any)
+	if !ok || geo["outbound"] != "ru-exit" {
+		t.Fatalf("geo rule %#v", rules[2])
+	}
+	rs, _ := geo["rule_set"].([]string)
+	if len(rs) != 1 || rs[0] != "geoip-ru" {
+		t.Fatalf("rule_set=%v", rs)
+	}
+}
+
 func TestBuildOutboundsAndRouteExitOffFinalDirect(t *testing.T) {
 	// No exit target files in test env → exit off → final direct, no ru-exit outbound.
-	outbounds, rules, finalOut := buildOutboundsAndRoute()
+	outbounds, rules, finalOut, ruleSets := buildOutboundsAndRoute()
+	if len(ruleSets) != 0 {
+		t.Fatalf("ruleSets=%v want empty when exit off", ruleSets)
+	}
 	if finalOut != "direct" {
 		t.Fatalf("finalOut=%q want direct", finalOut)
 	}

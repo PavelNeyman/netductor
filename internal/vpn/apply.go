@@ -61,7 +61,14 @@ func ApplyConfig() error {
 		su.Flow = ""
 		svcUsers = append(svcUsers, su)
 	}
-	outbounds, routeRules, finalOut := buildOutboundsAndRoute()
+	outbounds, routeRules, finalOut, ruleSets := buildOutboundsAndRoute()
+	route := map[string]any{
+		"rules": routeRules,
+		"final": finalOut, "auto_detect_interface": true, "default_domain_resolver": "blocky",
+	}
+	if len(ruleSets) > 0 {
+		route["rule_set"] = ruleSets
+	}
 	cfg := map[string]any{
 		"log": map[string]any{"level": "info", "timestamp": true},
 		"dns": map[string]any{
@@ -80,10 +87,7 @@ func ApplyConfig() error {
 			return ""
 		}(), sniVal, priv, sid),
 		"outbounds": outbounds,
-		"route": map[string]any{
-			"rules": routeRules,
-			"final": finalOut, "auto_detect_interface": true, "default_domain_resolver": "blocky",
-		},
+		"route":     route,
 	}
 	// C11: localhost clash_api — rewritten on every Apply so it is never dropped.
 	AttachExperimentalClashAPI(cfg)

@@ -51,7 +51,7 @@ Missing secondary/core endpoints → JSON generation **errors** (no silent all-d
 - exit **off** → both profiles = pure primary IP;
 - exit **on** → both behave like 4a for RU domains (foreign still primary IP).
 
-Primary exit rules are **domain_suffix / domain_keyword only** (no `geoip-ru` on P yet); pure-IP RU destinations may still egress primary.
+Primary exit rules: **domain_suffix / domain_keyword**, plus **`geoip-ru` → ru-exit** when `/var/lib/netductor/geoip-ru.srs` exists (same local file as secondary; no remote download at start).
 
 **Remote JSON dials one secondary** (`loadOnlineSecondary`: preferred/active first). Classic VLESS `/sub/<token>` may list several online peers; SFM profile JSON stays single-egress by design.
 
