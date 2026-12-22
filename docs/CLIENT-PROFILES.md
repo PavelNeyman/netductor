@@ -12,8 +12,7 @@ Official SFI/SFM / pure sing-box use **separate remote JSON** per mode (not one 
 |--|--|--|
 | `via-s-full` | **Default for everyone** | All traffic → secondary. RU split on S (not on phone). |
 | `via-s-local-ru` | Operator | RU/banks/geo → direct on phone; rest → secondary; client ads reject. |
-| `via-p-full` | Operator | All traffic → core (primary). |
-| `via-p-split-server` | Operator | All → core; on **P** only RU → `ru-exit` → S; non-RU from primary IP. |
+| `via-p-split-server` | Operator | All → core. On **P** when **exit on**: RU → `ru-exit`→S; non-RU primary IP. (`via-p-full` = legacy URL alias, same JSON, hidden from catalog.) |
 | `via-p-split-client` | Operator | Non-RU → direct on phone; RU → core. |
 | `uplink-ab` | Operator (lab) | **Only** experimental AB outbounds (`ab-nomux`, `ab-wg`, …). Switch inside this profile. Not mixed into daily configs. |
 
@@ -37,14 +36,13 @@ Non-operators receive only `via-s-full` (403 on other profile IDs).
 |--|--|--|--|
 | `via-s-full` | `secondary`, `direct` | `secondary` | none |
 | `via-s-local-ru` | `secondary`, `direct` (+ RU→direct, ads) | `secondary` | none |
-| `via-p-full` | `core`, `direct` | `core` | none |
-| `via-p-split-server` | **same as via-p-full** (split is on **P** `ru-exit`) | `core` | none |
+| `via-p-split-server` (alias `via-p-full`) | `core`, `direct` | `core` | none |
 | `via-p-split-client` | `core`, `direct` (RU→core) | `direct` | none |
 | `uplink-ab` | `ab-*` only | `proxy` selector | AB paths only |
 
 Missing secondary/core endpoints → JSON generation **errors** (no silent all-direct config).
 
-`via-p-full` and `via-p-split-server` intentionally share the same client JSON: 4a is enforced on primary routing, not by extra client outbounds.
+`via-p-full` is a **legacy URL alias** of `via-p-split-server` (same JSON). RU vs non-RU on P is controlled by **`exit_enabled`** (CLI/API), not by a second client profile.
 
 **Primary `ru-exit` is global** (when exit target is configured): any traffic that arrives on core and matches RU domain/keyword rules goes `ru-exit`→S. There is no per-client-profile switch on P. Practical effect:
 

@@ -1,3 +1,8 @@
+## 0.9.813
+
+### Client profiles
+- Catalog lists a single Via-Primary profile (`via-p-split-server`); `via-p-full` remains a URL/normalize alias only (same JSON)
+
 ## 0.9.812
 
 ### Primary ru-exit

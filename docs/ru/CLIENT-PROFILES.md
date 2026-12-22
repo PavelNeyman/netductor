@@ -8,7 +8,7 @@
 |--|--|--|
 | `via-s-full` | **По умолчанию всем** | Весь трафик → secondary. RU-split на S. |
 | `via-s-local-ru` | Оператор | RU с телефона; остальное → secondary; ads reject. |
-| `via-p-full` | Оператор | Всё → core (primary). |
+| `via-p-full` | — | **Алиас** `via-p-split-server` (старые URL; в UI нет). |
 | `via-p-split-server` | Оператор | Всё → core; на **P** только RU → ru-exit→S. |
 | `via-p-split-client` | Оператор | Не-RU с телефона; RU → core. |
 | `uplink-ab` | Оператор (лаб) | **Только** AB-пути; переключение внутри профиля. |
@@ -25,14 +25,13 @@ Uplink AB не смешивается с повседневными профил
 |--|--|--|--|
 | `via-s-full` | `secondary`, `direct` | `secondary` | нет |
 | `via-s-local-ru` | `secondary`, `direct` (+ RU→direct, ads) | `secondary` | нет |
-| `via-p-full` | `core`, `direct` | `core` | нет |
-| `via-p-split-server` | **как via-p-full** (split на **P**) | `core` | нет |
+| `via-p-split-server` (алиас `via-p-full`) | `core`, `direct` | `core` | нет |
 | `via-p-split-client` | `core`, `direct` (RU→core) | `direct` | нет |
 | `uplink-ab` | только `ab-*` | selector `proxy` | только AB |
 
 Нет secondary/core в endpoints → ошибка генерации (не «всё в direct»).
 
-`via-p-full` и `via-p-split-server` намеренно один и тот же client JSON: 4a живёт в маршрутизации primary.
+`via-p-full` — **legacy-алиас** `via-p-split-server`. RU/не-RU на P задаёт **`exit_enabled`**, не второй профиль на телефоне.
 
 **`ru-exit` на primary — глобальный** (если exit target задан): весь трафик на core с RU domain/keyword уходит `ru-exit`→S. Переключателя «на профиль клиента» на P нет.
 
