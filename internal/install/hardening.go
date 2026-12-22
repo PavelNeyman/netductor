@@ -7,9 +7,9 @@ import (
 	"strings"
 
 	"github.com/PavelNeyman/netductor/internal/firewall"
-	"github.com/PavelNeyman/netductor/internal/role"
 	"github.com/PavelNeyman/netductor/internal/hardening"
 	"github.com/PavelNeyman/netductor/internal/logs"
+	"github.com/PavelNeyman/netductor/internal/role"
 	"github.com/PavelNeyman/netductor/internal/servicenet"
 	"github.com/PavelNeyman/netductor/internal/vpn"
 )
@@ -119,6 +119,9 @@ func EnsureHostBaseline(roleName string) error {
 		}
 		_ = vpn.EnsureCanarySeed()
 		_ = InstallBackupVerifyTimer()
+		if err := InstallClientAdsTimer(); err != nil {
+			fmt.Fprintf(os.Stderr, "client-ads timer: %v\n", err)
+		}
 	}
 	if err := InstallAptGuardTimer(); err != nil {
 		fmt.Fprintf(os.Stderr, "aptguard timer: %v\n", err)
