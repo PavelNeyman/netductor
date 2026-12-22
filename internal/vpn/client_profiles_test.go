@@ -1,0 +1,106 @@
+package vpn
+
+import (
+	"encoding/json"
+	"strings"
+	"testing"
+)
+
+func sampleEndpoints() ClientEndpoints {
+	return ClientEndpoints{
+		Name: "t", UUID: "00000000-0000-0000-0000-000000000001",
+		CoreHost: "1.2.3.4", CorePort: 443, CoreSNI: "api.vk.me",
+		CorePBK: "testpbk", CoreSID: "abcd",
+		SecondaryHost: "5.6.7.8", SecondaryPort: 443, SecondarySNI: "api.vk.me",
+		SecondaryPBK: "secpbk", SecondarySID: "ef01",
+	}
+}
+
+func TestNormalizeClientProfile(t *testing.T) {
+	if NormalizeClientProfile("") != ClientProfileViaSFull {
+		t.Fatal("empty → via-s-full")
+	}
+	if NormalizeClientProfile("2") != ClientProfileViaSLocalRU {
+		t.Fatal("2")
+	}
+	if NormalizeClientProfile("via-p-full") != ClientProfileViaPFull {
+		t.Fatal("via-p-full")
+	}
+}
+
+func TestClientProfileAllowed(t *testing.T) {
+	if !ClientProfileAllowed(ClientProfileViaSFull, false) {
+		t.Fatal("everyone gets via-s-full")
+	}
+	if ClientProfileAllowed(ClientProfileViaPFull, false) {
+		t.Fatal("non-operator must not get via-p-full")
+	}
+	if !ClientProfileAllowed(ClientProfileViaPFull, true) {
+		t.Fatal("operator gets via-p-full")
+	}
+}
+
+func TestSingBoxClientJSONProfile_ViaSFull(t *testing.T) {
+	b, err := SingBoxClientJSONProfile(sampleEndpoints(), ClientProfileViaSFull)
+	if err != nil {
+		t.Fatal(err)
+	}
+	s := string(b)
+	if !strings.Contains(s, `"tag": "secondary"`) {
+		t.Fatal("want secondary outbound")
+	}
+	if strings.Contains(s, `"domain_suffix"`) && strings.Contains(s, `"outbound": "direct"`) {
+		// RU direct rules should not be present for via-s-full
+		var m map[string]any
+		_ = json.Unmarshal(b, &m)
+		route, _ := m["route"].(map[string]any)
+		rules, _ := route["rules"].([]any)
+		for _, r := range rules {
+			rm, _ := r.(map[string]any)
+			if rm == nil {
+				continue
+			}
+			if _, ok := rm["domain_suffix"]; ok && rm["outbound"] == "direct" {
+				t.Fatal("via-s-full must not RU-direct on client")
+			}
+		}
+	}
+	if strings.Contains(s, `"tag": "core"`) {
+		t.Fatal("via-s-full should not include core path")
+	}
+	if !strings.Contains(s, `"default": "secondary"`) {
+		t.Fatal("default secondary")
+	}
+}
+
+func TestSingBoxClientJSONProfile_ViaPFull(t *testing.T) {
+	b, err := SingBoxClientJSONProfile(sampleEndpoints(), ClientProfileViaPFull)
+	if err != nil {
+		t.Fatal(err)
+	}
+	s := string(b)
+	if !strings.Contains(s, `"tag": "core"`) {
+		t.Fatal("want core")
+	}
+	if strings.Contains(s, `"tag": "secondary"`) {
+		t.Fatal("via-p-full must not use secondary")
+	}
+	if !strings.Contains(s, `"default": "core"`) {
+		t.Fatal("default core")
+	}
+}
+
+func TestSingBoxClientJSON_StillLocalRU(t *testing.T) {
+	// Legacy SingBoxClientJSON == profile 2
+	b, err := SingBoxClientJSON(sampleEndpoints())
+	if err != nil {
+		t.Fatal(err)
+	}
+	s := string(b)
+	if !strings.Contains(s, `"default": "secondary"`) {
+		t.Fatal("legacy default secondary")
+	}
+	if !strings.Contains(s, "core-via-secondary") {
+		t.Fatal("legacy includes core-via-secondary")
+	}
+}

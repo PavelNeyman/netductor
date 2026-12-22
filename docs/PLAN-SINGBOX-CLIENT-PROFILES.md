@@ -1,6 +1,6 @@
 # Plan: sing-box client profiles (SR parity + RU-exit A/B)
 
-Status: **in progress** — step 1 (P RU→ru-exit, final direct) implemented  
+Status: **in progress** — steps 1–2 done (P RU-exit split; client JSON profiles 1–3 + 4a/4b generator)  
 Related: `docs/CLIENT-PROFILES.md`, `internal/vpn/sr_profiles.go`, `internal/vpn/clientcfg.go`, `internal/vpn/route_builders.go` (`ru-exit` / `exit-in`)
 
 ## Goal
@@ -76,7 +76,7 @@ So: generator upgrade does not “wipe hand-edited ads”; lists live beside the
 ## Implementation order
 
 1. **P route:** RU → `ru-exit`, final `direct` (4a foundation) + tests. ✅
-2. **Generator profiles 1–3** (no dependency on P change for 1–2; 3 is core-only).
+2. **Generator profiles 1–3** (no dependency on P change for 1–2; 3 is core-only). ✅ (+ 4a/4b generator paths)
 3. **Generator profiles 4a / 4b** + TG/API URLs for operator.
 4. **Default everyone → profile 1**; lock others to operator allowlist.
 5. **Ads list updater** + wire into profiles that need client-side block (especially 2; optional on others).

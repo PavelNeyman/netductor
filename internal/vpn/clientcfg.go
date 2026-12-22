@@ -402,12 +402,14 @@ func vlessOutbound(tag, host string, port int, uuid, sniName, pbk, sid string, d
 	return o
 }
 
-// SingBoxClientJSON builds a WL-oriented client:
-// - IPv4 preferred DNS/route
-// - block UDP/443 and IPv6
-// - RU DNS via Yandex when possible
-// - dual-hop: core detours via relay when relay is online (dialerProxy analogue)
+// SingBoxClientJSON builds the legacy WL-oriented client (profile via-s-local-ru).
+// Prefer SingBoxClientJSONProfile for explicit modes (PLAN-SINGBOX-CLIENT-PROFILES).
 func SingBoxClientJSON(e ClientEndpoints) ([]byte, error) {
+	return SingBoxClientJSONProfile(e, ClientProfileViaSLocalRU)
+}
+
+// singBoxClientJSONFor is the shared generator for client remote profiles.
+func singBoxClientJSONFor(e ClientEndpoints, opt clientJSONOpts) ([]byte, error) {
 	if e.UUID == "" {
 		return nil, fmt.Errorf("uuid required")
 	}
@@ -417,15 +419,12 @@ func SingBoxClientJSON(e ClientEndpoints) ([]byte, error) {
 	if e.SecondarySNI == "" {
 		e.SecondarySNI = DefaultRealitySNI
 	}
-	// sing-box 1.11+: no legacy block outbound — use route action "reject".
 	outbounds := []any{
 		map[string]any{"type": "direct", "tag": "direct"},
 	}
 	hasRelay := e.SecondaryHost != "" && e.SecondaryPBK != ""
 	hasCore := e.CoreHost != "" && e.CorePBK != ""
 
-	// Selectable paths. mainChoices = stable dual-hop/secondary/core for urltest "auto".
-	// abChoices = uplink-AB experiments — selector only (not probed every interval).
 	secPort := e.SecondaryPort
 	if secPort <= 0 {
 		secPort = 443
@@ -439,32 +438,40 @@ func SingBoxClientJSON(e ClientEndpoints) ([]byte, error) {
 	var mainChoices []string
 	var abChoices []string
 	var preferred string
-	if hasRelay {
+
+	if opt.wantSecondary && hasRelay {
 		if secHost == "" {
 			secHost = strings.TrimSpace(e.SecondaryHost)
 		}
 		outbounds = append(outbounds, vlessOutbound("secondary", secHost, secPort, e.UUID, e.SecondarySNI, e.SecondaryPBK, e.SecondarySID, ""))
-	}
-	if hasCore {
-		if hasRelay {
-			outbounds = append(outbounds, vlessOutbound("core-via-secondary", coreHost, corePort, e.UUID, e.CoreSNI, e.CorePBK, e.CoreSID, "secondary"))
-			outbounds = append(outbounds, vlessOutbound("core", coreHost, corePort, e.UUID, e.CoreSNI, e.CorePBK, e.CoreSID, ""))
-			// Default: secondary = RU-split on egress (RU direct, rest uplink→P).
-			// core-via-secondary is opt-in full dual-hop to primary.
-			mainChoices = []string{"secondary", "core-via-secondary", "core"}
+		mainChoices = append(mainChoices, "secondary")
+		if preferred == "" {
 			preferred = "secondary"
-		} else {
-			outbounds = append(outbounds, vlessOutbound("core", coreHost, corePort, e.UUID, e.CoreSNI, e.CorePBK, e.CoreSID, ""))
-			mainChoices = []string{"core"}
+		}
+	}
+	if opt.wantCoreViaS && hasCore && hasRelay {
+		outbounds = append(outbounds, vlessOutbound("core-via-secondary", coreHost, corePort, e.UUID, e.CoreSNI, e.CorePBK, e.CoreSID, "secondary"))
+		mainChoices = append(mainChoices, "core-via-secondary")
+	}
+	if opt.wantCore && hasCore {
+		outbounds = append(outbounds, vlessOutbound("core", coreHost, corePort, e.UUID, e.CoreSNI, e.CorePBK, e.CoreSID, ""))
+		mainChoices = append(mainChoices, "core")
+		if preferred == "" || opt.finalPrefer == "core" {
 			preferred = "core"
 		}
-	} else if hasRelay {
-		mainChoices = []string{"secondary"}
+	}
+	if preferred == "" && len(mainChoices) > 0 {
+		preferred = mainChoices[0]
+	}
+	if opt.finalPrefer == "secondary" && containsStr(mainChoices, "secondary") {
 		preferred = "secondary"
 	}
+	if opt.finalPrefer == "core" && containsStr(mainChoices, "core") {
+		preferred = "core"
+	}
 
-	// Uplink A/B: read-only resolve (no Ensure* on subscription GET — material from enable/apply).
-	if hasRelay && e.Name != "" && UplinkABUserAllowed(e.Name) {
+	// Uplink A/B only when secondary path is part of the profile.
+	if opt.wantSecondary && hasRelay && e.Name != "" && UplinkABUserAllowed(e.Name) {
 		cfgAB := LoadUplinkABConfig()
 		sniAB := e.SecondarySNI
 		if sniAB == "" {
@@ -489,14 +496,9 @@ func SingBoxClientJSON(e ClientEndpoints) ([]byte, error) {
 		}
 	}
 
-	// selector/urltest shape matches docs:
-	// https://sing-box.sagernet.org/configuration/outbound/selector/
-	// https://sing-box.sagernet.org/configuration/outbound/urltest/
 	final := "direct"
 	allChoices := append(append([]string{}, mainChoices...), abChoices...)
 	if len(allChoices) > 0 {
-		// No urltest "auto": keep stable default (secondary RU-split). User picks
-		// core-via-secondary / core / ab-* explicitly in the selector.
 		sel := make([]string, 0, len(allChoices)+1)
 		sel = append(sel, allChoices...)
 		sel = append(sel, "direct")
@@ -511,6 +513,29 @@ func SingBoxClientJSON(e ClientEndpoints) ([]byte, error) {
 		final = "proxy"
 	}
 
+	dnsRules := []any{}
+	if opt.ruDirectOnClient {
+		dnsRules = []any{
+			map[string]any{"domain_suffix": RuDirectSuffixes(), "server": "ya"},
+			map[string]any{"domain_keyword": RuDirectKeywords(), "server": "ya"},
+		}
+	}
+
+	routeRules := []any{
+		map[string]any{"action": "sniff"},
+		map[string]any{"protocol": "dns", "action": "hijack-dns"},
+		map[string]any{"ip_is_private": true, "outbound": "direct"},
+		map[string]any{"network": "udp", "port": 443, "action": "reject"},
+		map[string]any{"ip_version": 6, "action": "reject"},
+	}
+	if opt.ruDirectOnClient {
+		routeRules = append(routeRules,
+			map[string]any{"domain_suffix": RuDirectSuffixes(), "outbound": "direct"},
+			map[string]any{"domain_keyword": RuDirectKeywords(), "outbound": "direct"},
+			map[string]any{"rule_set": []string{"geoip-ru"}, "outbound": "direct"},
+		)
+	}
+
 	cfg := map[string]any{
 		"log": map[string]any{"level": "warn"},
 		"dns": map[string]any{
@@ -519,28 +544,19 @@ func SingBoxClientJSON(e ClientEndpoints) ([]byte, error) {
 				map[string]any{"type": "udp", "tag": "quad9", "server": "9.9.9.9", "detour": final},
 				map[string]any{"type": "udp", "tag": "google", "server": "8.8.8.8", "detour": final},
 			},
-			"rules": []any{
-				map[string]any{"domain_suffix": RuDirectSuffixes(), "server": "ya"},
-				map[string]any{"domain_keyword": RuDirectKeywords(), "server": "ya"},
-			},
+			"rules":    dnsRules,
 			"final":    "quad9",
 			"strategy": "ipv4_only",
-			// independent_cache removed: deprecated 1.14, gone in 1.16 — cache is per-transport by default
 		},
-		// 1.11–1.13: no legacy inbound sniff/domain_strategy — use route actions instead.
 		"inbounds": []any{
 			map[string]any{
 				"type": "tun", "tag": "tun-in",
-				"address":     []string{"172.19.0.1/30"},
-				"auto_route":  true,
+				"address":      []string{"172.19.0.1/30"},
+				"auto_route":   true,
 				"strict_route": true,
 			},
 		},
 		"outbounds": outbounds,
-		// sing-box 1.14+: remote rule-set via http_clients (download_detour removed in 1.16)
-		"http_clients": []any{
-			map[string]any{"tag": "rule-download"}, // no detour = direct to GitHub
-		},
 		"route": map[string]any{
 			"rule_set": []any{
 				map[string]any{
@@ -551,29 +567,26 @@ func SingBoxClientJSON(e ClientEndpoints) ([]byte, error) {
 					"http_client": "rule-download",
 				},
 			},
-			"rules": []any{
-				map[string]any{"action": "sniff"},
-				map[string]any{"protocol": "dns", "action": "hijack-dns"},
-				map[string]any{"ip_is_private": true, "outbound": "direct"},
-				// WL tip: UDP/443 (QUIC) is usually dropped — avoid stalls
-				map[string]any{"network": "udp", "port": 443, "action": "reject"},
-				map[string]any{"ip_version": 6, "action": "reject"},
-				// RU/gov/banks: home ISP (or local stack) — not foreign primary
-				map[string]any{"domain_suffix": RuDirectSuffixes(), "outbound": "direct"},
-				map[string]any{"domain_keyword": RuDirectKeywords(), "outbound": "direct"},
-				map[string]any{"rule_set": []string{"geoip-ru"}, "outbound": "direct"},
-			},
+			"rules":                   routeRules,
 			"final":                   final,
 			"auto_detect_interface":   true,
 			"default_domain_resolver": "ya",
 			"default_http_client":     "rule-download",
 		},
+		"http_clients": []any{
+			map[string]any{"tag": "rule-download"},
+		},
+	}
+	if !opt.ruDirectOnClient {
+		// Drop unused geoip rule-set when client does not need RU direct.
+		if route, ok := cfg["route"].(map[string]any); ok {
+			delete(route, "rule_set")
+		}
 	}
 	if cidrs := AdminNodeDirectCIDRs(); len(cidrs) > 0 {
 		if route, ok := cfg["route"].(map[string]any); ok {
 			if rules, ok := route["rules"].([]any); ok {
 				admin := map[string]any{"ip_cidr": cidrs, "outbound": "direct"}
-				// after private / dns rules (index 2 or 3)
 				ins := 3
 				if ins > len(rules) {
 					ins = len(rules)
@@ -586,10 +599,19 @@ func SingBoxClientJSON(e ClientEndpoints) ([]byte, error) {
 			}
 		}
 	}
-	// Selector/urltest switch via Clash API (localhost only). Required for pure sing-box UX.
 	AttachClientExperimentalClashAPI(cfg)
 	return json.MarshalIndent(cfg, "", "  ")
 }
+
+func containsStr(ss []string, want string) bool {
+	for _, s := range ss {
+		if s == want {
+			return true
+		}
+	}
+	return false
+}
+
 
 // ShadowrocketJSON helper + URIs (relay first).
 func ShadowrocketJSON(e ClientEndpoints) ([]byte, error) {

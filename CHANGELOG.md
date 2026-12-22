@@ -1,3 +1,8 @@
+## 0.9.804
+
+### Added
+- **sing-box client profiles (step 2):** `SingBoxClientJSONProfile` + catalog `via-s-full` / `via-s-local-ru` / `via-p-full` / `via-p-split-server` / `via-p-split-client` (PLAN-SINGBOX-CLIENT-PROFILES). Legacy `SingBoxClientJSON` = local-RU (profile 2).
+
 ## 0.9.803
 
 ### Changed
