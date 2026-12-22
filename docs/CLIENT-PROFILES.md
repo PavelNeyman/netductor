@@ -46,6 +46,15 @@ Missing secondary/core endpoints → JSON generation **errors** (no silent all-d
 
 `via-p-full` and `via-p-split-server` intentionally share the same client JSON: 4a is enforced on primary routing, not by extra client outbounds.
 
+**Primary `ru-exit` is global** (when exit target is configured): any traffic that arrives on core and matches RU domain/keyword rules goes `ru-exit`→S. There is no per-client-profile switch on P. Practical effect:
+
+- exit **off** → both profiles = pure primary IP;
+- exit **on** → both behave like 4a for RU domains (foreign still primary IP).
+
+Primary exit rules are **domain_suffix / domain_keyword only** (no `geoip-ru` on P yet); pure-IP RU destinations may still egress primary.
+
+**Remote JSON dials one secondary** (`loadOnlineSecondary`: preferred/active first). Classic VLESS `/sub/<token>` may list several online peers; SFM profile JSON stays single-egress by design.
+
 **SR Config** remains supported in parallel until sing-box parity is verified on device.
 
 ## Service access policy

@@ -34,6 +34,15 @@ Uplink AB не смешивается с повседневными профил
 
 `via-p-full` и `via-p-split-server` намеренно один и тот же client JSON: 4a живёт в маршрутизации primary.
 
+**`ru-exit` на primary — глобальный** (если exit target задан): весь трафик на core с RU domain/keyword уходит `ru-exit`→S. Переключателя «на профиль клиента» на P нет.
+
+- exit **выкл** → оба профиля = IP primary;
+- exit **вкл** → для RU оба ведут себя как 4a (не-RU — IP primary).
+
+На P правила exit только **domain_suffix / domain_keyword** (без `geoip-ru`); «голый» RU IP может выйти с primary.
+
+**Remote JSON** берёт **один** secondary (preferred/active). Классический VLESS `/sub/<token>` может перечислить несколько online peer; JSON профиля — один egress.
+
 SR Config пока поддерживается параллельно.
 
 **RU** · [EN](../CLIENT-PROFILES.md)

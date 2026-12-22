@@ -95,7 +95,7 @@ So: generator upgrade does not “wipe hand-edited ads”; lists live beside the
 ## Acceptance
 
 - Non-operator: only full-via-S JSON; RU IP from S when using Russian sites; foreign IP via uplink path.
-- Operator: can install five remote profiles (1, 2, 3, 4a, 4b) and switch in SFM.
-- 4a: foreign site → primary IP; RU site → secondary IP (with exit enabled).
+- Operator: can install remote profiles 1, 2, 3, 4a, 4b (+ `uplink-ab` when enabled) and switch in SFM.
+- 4a: foreign site → primary IP; RU site → secondary IP (with exit enabled). Note: `ru-exit` on P is global for all core users when enabled; client JSON for 3 and 4a is identical.
 - 4b: foreign site → phone ISP; RU site → secondary IP via P→S.
 - List updater refreshes ads without manual JSON edits; regenerate still attaches lists.
