@@ -136,6 +136,10 @@
 
 ### Отложено (продукт)
 
+- **Профили 3 vs 4a:** два имени в UI; один client JSON; split на P = глобальный `ru-exit` при включённом exit. [PLAN-SINGBOX-CLIENT-PROFILES](../PLAN-SINGBOX-CLIENT-PROFILES.md) § Deferred.
+- **geoip-ru fetch на primary** + общие baseline-артефакты (mesh) — [PLAN-FLEET-MESH-EVOLUTION](PLAN-FLEET-MESH-EVOLUTION.md).
+
+
 - **Web-терминал** (xterm.js + agent stream/PTY или exec allowlist) — не в дереве; предпочтителен путь через агент, не сырой SSH.
 - **Web-файловый менеджер** (agent `fs_list`/`fs_read`/`fs_write` + allowlist путей) — отложено.
 - **UI-скины A/B/C** — реализованы в operator Web (Settings → skin).
