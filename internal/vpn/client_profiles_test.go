@@ -175,8 +175,9 @@ func TestIsFullClientProfileOperator_Pavel(t *testing.T) {
 	if !ClientProfileAllowedForUser("Pavel", ClientProfileViaPFull) {
 		t.Fatal("Pavel via-p-full")
 	}
-	if !ClientProfileAllowedForUser("Pavel", ClientProfileUplinkAB) {
-		t.Fatal("Pavel uplink-ab")
+	// uplink-ab requires AB enabled on control plane (no dead TG button when AB off).
+	if ClientProfileAllowedForUser("Pavel", ClientProfileUplinkAB) && !LoadUplinkABConfig().Enabled {
+		t.Fatal("uplink-ab must be denied when AB disabled")
 	}
 }
 

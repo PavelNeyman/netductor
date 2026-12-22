@@ -1,3 +1,8 @@
+## 0.9.809
+
+### Fixed
+- **uplink-ab gate:** generator matches ACL — fleet operator (Pavel/…) or AB allowlist; profile hidden when AB disabled on plane.
+
 ## 0.9.808
 
 ### Fixed

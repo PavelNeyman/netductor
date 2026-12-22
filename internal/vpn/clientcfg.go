@@ -476,7 +476,8 @@ func singBoxClientJSONFor(e ClientEndpoints, opt clientJSONOpts) ([]byte, error)
 		if !hasRelay {
 			return nil, fmt.Errorf("uplink-ab requires secondary endpoints")
 		}
-		if e.Name == "" || !UplinkABUserAllowed(e.Name) {
+		// Same gate as ClientProfileAllowedForUser for uplink-ab: fleet operator OR AB allowlist.
+		if e.Name == "" || !(IsFullClientProfileOperator(e.Name) || UplinkABUserAllowed(e.Name)) {
 			return nil, fmt.Errorf("uplink-ab not enabled for this user")
 		}
 		cfgAB := LoadUplinkABConfig()

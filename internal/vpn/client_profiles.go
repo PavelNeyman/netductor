@@ -108,6 +108,10 @@ func ClientProfileAllowedForUser(name, profileID string) bool {
 		return true
 	}
 	if id == ClientProfileUplinkAB {
+		// Lab profile only when AB is on; fleet operator or explicit allowlist.
+		if !LoadUplinkABConfig().Enabled {
+			return false
+		}
 		return IsFullClientProfileOperator(name) || UplinkABUserAllowed(name)
 	}
 	return IsFullClientProfileOperator(name)
