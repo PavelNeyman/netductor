@@ -17,7 +17,22 @@ URL: `/sub/<token>/sing-box.json` (via-s-full), `/sub/<token>/sing-box/<id>.json
 
 CLI: `netductor vpn client-profiles` · `netductor vpn client-ads update|status`.
 
-Uplink AB не смешивается с повседневными профилями.
+Uplink AB не смешивается с повседневными профилями. Классический список VLESS `/sub/<token>` тоже **без** AB URI — AB только remote JSON `uplink-ab`.
+
+### Контракт генератора (0.9.810+)
+
+| Профиль | Outbounds на клиенте | `route.final` | Selector |
+|--|--|--|--|
+| `via-s-full` | `secondary`, `direct` | `secondary` | нет |
+| `via-s-local-ru` | `secondary`, `direct` (+ RU→direct, ads) | `secondary` | нет |
+| `via-p-full` | `core`, `direct` | `core` | нет |
+| `via-p-split-server` | **как via-p-full** (split на **P**) | `core` | нет |
+| `via-p-split-client` | `core`, `direct` (RU→core) | `direct` | нет |
+| `uplink-ab` | только `ab-*` | selector `proxy` | только AB |
+
+Нет secondary/core в endpoints → ошибка генерации (не «всё в direct»).
+
+`via-p-full` и `via-p-split-server` намеренно один и тот же client JSON: 4a живёт в маршрутизации primary.
 
 SR Config пока поддерживается параллельно.
 

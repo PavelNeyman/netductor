@@ -84,6 +84,8 @@ So: generator upgrade does not “wipe hand-edited ads”; lists live beside the
 
 **Also:** AB testing moved to dedicated remote profile `uplink-ab` (only `ab-*` outbounds); daily profiles no longer inject AB.
 
+**0.9.810+:** daily remote JSON has **no** `selector`/`proxy` group — single egress per profile; missing endpoints fail closed.
+
 ## Out of scope (this plan)
 
 - Renaming VLESS tags for cosmetics only.

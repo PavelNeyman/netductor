@@ -516,6 +516,14 @@ func singBoxClientJSONFor(e ClientEndpoints, opt clientJSONOpts) ([]byte, error)
 
 	// Daily profiles: one purpose-built egress, no selector "groups".
 	// AB lab only: selector among ab-* paths (that is the point of the lab profile).
+	if !opt.wantABOnly {
+		if opt.wantSecondary && !containsStr(mainChoices, "secondary") {
+			return nil, fmt.Errorf("secondary endpoints required for this client profile")
+		}
+		if opt.wantCore && !containsStr(mainChoices, "core") {
+			return nil, fmt.Errorf("core endpoints required for this client profile")
+		}
+	}
 	final := "direct"
 	if opt.wantABOnly {
 		if len(abChoices) == 0 {
@@ -535,17 +543,9 @@ func singBoxClientJSONFor(e ClientEndpoints, opt clientJSONOpts) ([]byte, error)
 	} else {
 		switch opt.finalPrefer {
 		case "secondary":
-			if containsStr(mainChoices, "secondary") {
-				final = "secondary"
-			} else if len(mainChoices) > 0 {
-				final = mainChoices[0]
-			}
+			final = "secondary"
 		case "core":
-			if containsStr(mainChoices, "core") {
-				final = "core"
-			} else if len(mainChoices) > 0 {
-				final = mainChoices[0]
-			}
+			final = "core"
 		case "direct":
 			final = "direct"
 		default:
@@ -556,11 +556,15 @@ func singBoxClientJSONFor(e ClientEndpoints, opt clientJSONOpts) ([]byte, error)
 			}
 		}
 		if final == "" {
-			final = "direct"
+			return nil, fmt.Errorf("client profile has no egress outbound")
+		}
+		// finalPrefer secondary/core must match built outbounds (checked above).
+		if (final == "secondary" || final == "core") && !containsStr(mainChoices, final) {
+			return nil, fmt.Errorf("client profile egress %q missing from outbounds", final)
 		}
 	}
 
-		dnsRules := []any{}
+	dnsRules := []any{}
 	if opt.ruDirectOnClient || opt.ruViaCore {
 		dnsRules = []any{
 			map[string]any{"domain_suffix": RuDirectSuffixes(), "server": "ya"},

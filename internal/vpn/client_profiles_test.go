@@ -227,3 +227,19 @@ func TestClientAdsRejectNeverEmpty(t *testing.T) {
 		t.Fatal("expected builtin or local ads reject rules")
 	}
 }
+
+func TestSingBoxClientJSONProfile_MissingSecondary(t *testing.T) {
+	e := sampleEndpoints()
+	e.SecondaryHost, e.SecondaryPBK, e.SecondarySID = "", "", ""
+	if _, err := SingBoxClientJSONProfile(e, ClientProfileViaSFull); err == nil {
+		t.Fatal("expected error without secondary")
+	}
+}
+
+func TestSingBoxClientJSONProfile_MissingCore(t *testing.T) {
+	e := sampleEndpoints()
+	e.CoreHost, e.CorePBK = "", ""
+	if _, err := SingBoxClientJSONProfile(e, ClientProfileViaPFull); err == nil {
+		t.Fatal("expected error without core")
+	}
+}

@@ -29,7 +29,22 @@ Non-operators receive only `via-s-full` (403 on other profile IDs).
 
 **Ads lists:** `netductor vpn client-ads update` writes `/var/lib/netductor/client-rules/` (`ads-domains.txt`, `ads-source.json`). Generator links them for `via-s-local-ru`; public serve: `GET /client-rules/ads-source.json`.
 
-**Uplink AB:** enable on control as before; use remote profile `uplink-ab` only. Daily profiles never inject `ab-*` tags.
+**Uplink AB:** enable on control as before; use remote profile `uplink-ab` only. Daily profiles never inject `ab-*` tags. Classic VLESS `/sub/<token>` list also does **not** include AB URIs (AB is JSON-only).
+
+### Generator contract (0.9.810+)
+
+| Profile | Client outbounds | `route.final` | Selector groups |
+|--|--|--|--|
+| `via-s-full` | `secondary`, `direct` | `secondary` | none |
+| `via-s-local-ru` | `secondary`, `direct` (+ RU→direct, ads) | `secondary` | none |
+| `via-p-full` | `core`, `direct` | `core` | none |
+| `via-p-split-server` | **same as via-p-full** (split is on **P** `ru-exit`) | `core` | none |
+| `via-p-split-client` | `core`, `direct` (RU→core) | `direct` | none |
+| `uplink-ab` | `ab-*` only | `proxy` selector | AB paths only |
+
+Missing secondary/core endpoints → JSON generation **errors** (no silent all-direct config).
+
+`via-p-full` and `via-p-split-server` intentionally share the same client JSON: 4a is enforced on primary routing, not by extra client outbounds.
 
 **SR Config** remains supported in parallel until sing-box parity is verified on device.
 

@@ -1,3 +1,10 @@
+## 0.9.811
+
+### Client profiles hardening
+- Fail-closed when secondary/core endpoints missing (no silent all-direct JSON)
+- Classic VLESS `/sub/<token>` no longer embeds AB URIs (AB only via `uplink-ab` JSON)
+- Docs EN/RU: generator contract table (no daily selector groups; 3≡4a client JSON)
+
 ## 0.9.810
 
 ### Client remote profiles (SFM)
