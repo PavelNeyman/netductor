@@ -1,16 +1,16 @@
 class NetductorOp < Formula
   desc "Netductor operator (Mac client) — netductor-op only"
   homepage "https://github.com/PavelNeyman/netductor"
-  version "0.9.802"
+  version "0.9.809"
   license "MIT"
   on_macos do
     on_arm do
-      url "https://github.com/PavelNeyman/netductor/releases/download/v0.9.802/netductor-op-darwin-arm64"
-      sha256 "584dec7db11295b3b5eb2f6d19e937da5351eb2abffd959b09a62d602f61052e"
+      url "https://github.com/PavelNeyman/netductor/releases/download/v0.9.809/netductor-op-darwin-arm64"
+      sha256 "40be4bf3c64242bd1129b21d64db5bfb61dccdf92a6a0ad2f0c8dd0771e3537e"
     end
     on_intel do
-      url "https://github.com/PavelNeyman/netductor/releases/download/v0.9.802/netductor-op-darwin-amd64"
-      sha256 "0e73dc9dfedc2a890145b698c2747f41a6adfe8fcb36c70d3cf308fcd6554382"
+      url "https://github.com/PavelNeyman/netductor/releases/download/v0.9.809/netductor-op-darwin-amd64"
+      sha256 "cfcd5f9d22f2a2f62ebb19851c855db0ba0b708722ba2c997c9d1f6157391138"
     end
   end
   def install
