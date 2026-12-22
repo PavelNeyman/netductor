@@ -104,3 +104,35 @@ func TestSingBoxClientJSON_StillLocalRU(t *testing.T) {
 		t.Fatal("legacy includes core-via-secondary")
 	}
 }
+
+func TestNormalizeClientProfile_UplinkAB(t *testing.T) {
+	if NormalizeClientProfile("ab") != ClientProfileUplinkAB {
+		t.Fatal("ab alias")
+	}
+	if NormalizeClientProfile("uplink-ab") != ClientProfileUplinkAB {
+		t.Fatal("uplink-ab")
+	}
+}
+
+func TestSingBoxClientJSONProfile_ViaSFullNoAB(t *testing.T) {
+	b, err := SingBoxClientJSONProfile(sampleEndpoints(), ClientProfileViaSFull)
+	if err != nil {
+		t.Fatal(err)
+	}
+	s := string(b)
+	if strings.Contains(s, `"tag": "ab-`) || strings.Contains(s, `"tag":"ab-`) {
+		t.Fatal("daily profile must not embed AB outbounds")
+	}
+}
+
+func TestParseAdsListLine(t *testing.T) {
+	if d := parseAdsListLine("DOMAIN-SUFFIX,ads.example.com,REJECT"); d != "ads.example.com" {
+		t.Fatalf("got %q", d)
+	}
+	if d := parseAdsListLine("# comment"); d != "" {
+		t.Fatal("comment")
+	}
+	if d := parseAdsListLine("plain.example"); d != "plain.example" {
+		t.Fatalf("plain %q", d)
+	}
+}

@@ -66,6 +66,7 @@ func runRedirectServe(args []string) {
 	mux.HandleFunc("/r", handleImportRedirect)
 	mux.HandleFunc("/profiles/", handleProfileDownload)
 	mux.HandleFunc("/sub/", handleSubscription)
+	mux.HandleFunc("/client-rules/", handleClientRules)
 	mux.HandleFunc("/healthz", func(w http.ResponseWriter, _ *http.Request) {
 		w.WriteHeader(http.StatusOK)
 		_, _ = w.Write([]byte("ok"))
@@ -308,4 +309,24 @@ func handleSubscription(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "no-store")
 	w.Header().Set("X-Content-Type-Options", "nosniff")
 	_, _ = w.Write([]byte(b64))
+}
+
+
+// GET /client-rules/ads-source.json — hosted ads rule-set for client remote profiles.
+func handleClientRules(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodGet && r.Method != http.MethodHead {
+		http.Error(w, "method", 405)
+		return
+	}
+	name := strings.TrimPrefix(r.URL.Path, "/client-rules/")
+	name = strings.Trim(name, "/")
+	body, ctype, err := vpn.ServeClientRulesFile(name)
+	if err != nil {
+		http.NotFound(w, r)
+		return
+	}
+	w.Header().Set("Content-Type", ctype)
+	w.Header().Set("Cache-Control", "public, max-age=3600")
+	w.Header().Set("X-Content-Type-Options", "nosniff")
+	_, _ = w.Write(body)
 }

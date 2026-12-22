@@ -234,6 +234,34 @@ func runVPN(args []string) {
 			return
 		}
 		fmt.Print(body)
+	case "client-ads", "ads-lists":
+		// netductor vpn client-ads update|status
+		sub := "status"
+		if len(rest) > 0 {
+			sub = rest[0]
+		}
+		switch sub {
+		case "update", "refresh", "fetch":
+			n, err := vpn.UpdateClientAdsLists()
+			if err != nil {
+				fmt.Fprintln(os.Stderr, err)
+				os.Exit(1)
+			}
+			fmt.Printf("client-ads updated domains=%d %s\n", n, vpn.ClientAdsStatus())
+		case "status", "ls":
+			fmt.Println(vpn.ClientAdsStatus())
+		default:
+			fmt.Fprintln(os.Stderr, "usage: netductor vpn client-ads update|status")
+			os.Exit(2)
+		}
+	case "client-profiles", "sb-profiles":
+		for _, m := range vpn.ClientProfiles() {
+			op := "all"
+			if m.Operator {
+				op = "operator"
+			}
+			fmt.Printf("%s\t%s\t%s\t%s\n", m.ID, op, m.LabelEN, m.HelpEN)
+		}
 	case "egress-preview", "sub-preview", "migration-preview":
 		rows, issues, pref := vpn.MigrationEgressPreview()
 		jsonOut := o.JSON

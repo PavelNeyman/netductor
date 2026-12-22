@@ -3,6 +3,36 @@
 See docs/ru/CLIENT-PROFILES.md
 
 
+
+## sing-box remote profiles (0.9.804+)
+
+Official SFI/SFM / pure sing-box use **separate remote JSON** per mode (not one mega-selector for all policies).
+
+| ID | Audience | Client behaviour |
+|--|--|--|
+| `via-s-full` | **Default for everyone** | All traffic → secondary. RU split on S (not on phone). |
+| `via-s-local-ru` | Operator | RU/banks/geo → direct on phone; rest → secondary; client ads reject. |
+| `via-p-full` | Operator | All traffic → core (primary). |
+| `via-p-split-server` | Operator | All → core; on **P** only RU → `ru-exit` → S; non-RU from primary IP. |
+| `via-p-split-client` | Operator | Non-RU → direct on phone; RU → core. |
+| `uplink-ab` | Operator (lab) | **Only** experimental AB outbounds (`ab-nomux`, `ab-wg`, …). Switch inside this profile. Not mixed into daily configs. |
+
+**URLs** (token from `netductor vpn sub-token <user>` / TG Access):
+
+- Default: `https://<vpn-host>/sub/<token>/sing-box.json` → `via-s-full`
+- Named: `https://<vpn-host>/sub/<token>/sing-box/<profile-id>.json`
+- Query: `?profile=via-p-full`
+
+Non-operators receive only `via-s-full` (403 on other profile IDs).
+
+**CLI:** `netductor vpn client-profiles` · `netductor vpn client-ads update|status`
+
+**Ads lists:** `netductor vpn client-ads update` writes `/var/lib/netductor/client-rules/` (`ads-domains.txt`, `ads-source.json`). Generator links them for `via-s-local-ru`; public serve: `GET /client-rules/ads-source.json`.
+
+**Uplink AB:** enable on control as before; use remote profile `uplink-ab` only. Daily profiles never inject `ab-*` tags.
+
+**SR Config** remains supported in parallel until sing-box parity is verified on device.
+
 ## Service access policy
 
 Per-user internal service ACL (Lampac, git, …) is described in [PLAN-SERVICE-ACCESS-POLICY.md](PLAN-SERVICE-ACCESS-POLICY.md). Operators set checkboxes in TG/Web; enforcement is sing-box `auth_user` routes. Optional **service-net** VIPs (`10.88.0.0/24`, `netductor servicenet apply`) DNAT to loopback listeners on primary.

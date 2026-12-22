@@ -1,3 +1,10 @@
+## 0.9.806
+
+### Added
+- **Client profile `uplink-ab`:** operator lab JSON with only AB outbounds (switch paths inside this profile). Daily profiles no longer mix `ab-*` tags.
+- **Ads list updater:** `netductor vpn client-ads update|status`; artifacts under `state/client-rules/`; `GET /client-rules/ads-source.json`; linked from `via-s-local-ru`.
+- **Docs:** sing-box remote profiles in CLIENT-PROFILES (EN/RU); plan steps 1–6 marked done.
+
 ## 0.9.805
 
 ### Added

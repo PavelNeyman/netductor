@@ -1,6 +1,6 @@
 # Plan: sing-box client profiles (SR parity + RU-exit A/B)
 
-Status: **in progress** — steps 1–4 done; next: ads list updater + docs  
+Status: **done** (code) — steps 1–6 + dedicated `uplink-ab` profile; release deferred until fleet soak  
 Related: `docs/CLIENT-PROFILES.md`, `internal/vpn/sr_profiles.go`, `internal/vpn/clientcfg.go`, `internal/vpn/route_builders.go` (`ru-exit` / `exit-in`)
 
 ## Goal
@@ -79,8 +79,10 @@ So: generator upgrade does not “wipe hand-edited ads”; lists live beside the
 2. **Generator profiles 1–3** (no dependency on P change for 1–2; 3 is core-only). ✅ (+ 4a/4b generator paths)
 3. **Generator profiles 4a / 4b** + TG/API URLs for operator. ✅
 4. **Default everyone → profile 1**; lock others to operator allowlist. ✅
-5. **Ads list updater** + wire into profiles that need client-side block (especially 2; optional on others).
-6. Docs: `CLIENT-PROFILES.md` + short TG help; mark SR still supported in parallel until parity verified.
+5. **Ads list updater** + wire into profiles that need client-side block (especially 2; optional on others). ✅
+6. Docs: `CLIENT-PROFILES.md` + short TG help; mark SR still supported in parallel until parity verified. ✅
+
+**Also:** AB testing moved to dedicated remote profile `uplink-ab` (only `ab-*` outbounds); daily profiles no longer inject AB.
 
 ## Out of scope (this plan)
 

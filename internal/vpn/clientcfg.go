@@ -470,14 +470,26 @@ func singBoxClientJSONFor(e ClientEndpoints, opt clientJSONOpts) ([]byte, error)
 		preferred = "core"
 	}
 
-	// Uplink A/B only when secondary path is part of the profile.
-	if opt.wantSecondary && hasRelay && e.Name != "" && UplinkABUserAllowed(e.Name) {
+	// Uplink A/B lives only in the dedicated uplink-ab profile (not mixed into daily configs).
+	if opt.wantABOnly {
+		if !hasRelay {
+			return nil, fmt.Errorf("uplink-ab requires secondary endpoints")
+		}
+		if e.Name == "" || !UplinkABUserAllowed(e.Name) {
+			return nil, fmt.Errorf("uplink-ab not enabled for this user")
+		}
 		cfgAB := LoadUplinkABConfig()
+		if !cfgAB.Enabled {
+			return nil, fmt.Errorf("uplink AB disabled on control plane")
+		}
 		sniAB := e.SecondarySNI
 		if sniAB == "" {
 			sniAB = DefaultRealitySNI
 		}
 		abHost := clientDialHost(e.SecondaryHost)
+		if abHost == "" {
+			abHost = strings.TrimSpace(e.SecondaryHost)
+		}
 		for _, p := range ResolveUplinkABProfiles(cfgAB) {
 			if p.Port <= 0 || abHost == "" {
 				continue
@@ -494,6 +506,10 @@ func singBoxClientJSONFor(e ClientEndpoints, opt clientJSONOpts) ([]byte, error)
 			outbounds = append(outbounds, vlessOutbound(tag, abHost, p.Port, e.UUID, sniAB, e.SecondaryPBK, e.SecondarySID, ""))
 			abChoices = append(abChoices, tag)
 		}
+		if len(abChoices) == 0 {
+			return nil, fmt.Errorf("uplink-ab: no AB profiles resolved (enable paths / material)")
+		}
+		preferred = abChoices[0]
 	}
 
 	final := "direct"
@@ -534,6 +550,9 @@ func singBoxClientJSONFor(e ClientEndpoints, opt clientJSONOpts) ([]byte, error)
 			map[string]any{"domain_keyword": RuDirectKeywords(), "outbound": "direct"},
 			map[string]any{"rule_set": []string{"geoip-ru"}, "outbound": "direct"},
 		)
+	}
+	if opt.clientAdsReject {
+		routeRules = append(routeRules, clientAdsRejectRouteRules()...)
 	}
 
 	cfg := map[string]any{
@@ -577,10 +596,23 @@ func singBoxClientJSONFor(e ClientEndpoints, opt clientJSONOpts) ([]byte, error)
 			map[string]any{"tag": "rule-download"},
 		},
 	}
-	if !opt.ruDirectOnClient {
-		// Drop unused geoip rule-set when client does not need RU direct.
-		if route, ok := cfg["route"].(map[string]any); ok {
+	// rule_set: geoip-ru only when RU direct; ads rule-sets when clientAdsReject.
+	if route, ok := cfg["route"].(map[string]any); ok {
+		var sets []any
+		if opt.ruDirectOnClient {
+			sets = append(sets, map[string]any{
+				"tag": "geoip-ru", "type": "remote", "format": "binary",
+				"url": "https://raw.githubusercontent.com/SagerNet/sing-geoip/rule-set/geoip-ru.srs",
+				"http_client": "rule-download",
+			})
+		}
+		if opt.clientAdsReject {
+			sets = append(sets, clientAdsRuleSetEntries()...)
+		}
+		if len(sets) == 0 {
 			delete(route, "rule_set")
+		} else {
+			route["rule_set"] = sets
 		}
 	}
 	if cidrs := AdminNodeDirectCIDRs(); len(cidrs) > 0 {

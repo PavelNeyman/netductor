@@ -7,11 +7,12 @@ import (
 
 // Client sing-box remote profile IDs (PLAN-SINGBOX-CLIENT-PROFILES).
 const (
-	ClientProfileViaSFull     = "via-s-full"      // 1: all via secondary; RU split on S
-	ClientProfileViaSLocalRU  = "via-s-local-ru"  // 2: RU direct on phone; rest via S
-	ClientProfileViaPFull     = "via-p-full"      // 3: all via core/primary
-	ClientProfileViaPSplitSrv = "via-p-split-server" // 4a: all via core; RU exit on P
-	ClientProfileViaPSplitCli = "via-p-split-client" // 4b: non-RU direct on phone; RU via core
+	ClientProfileViaSFull     = "via-s-full"          // 1: all via secondary; RU split on S
+	ClientProfileViaSLocalRU  = "via-s-local-ru"      // 2: RU direct on phone; rest via S
+	ClientProfileViaPFull     = "via-p-full"          // 3: all via core/primary
+	ClientProfileViaPSplitSrv = "via-p-split-server"  // 4a: all via core; RU exit on P
+	ClientProfileViaPSplitCli = "via-p-split-client"  // 4b: non-RU direct on phone; RU via core
+	ClientProfileUplinkAB     = "uplink-ab"           // operator AB lab: only ab-* outbounds
 )
 
 // ClientProfileMeta is UI-facing metadata for remote JSON profiles.
@@ -35,8 +36,8 @@ func ClientProfiles() []ClientProfileMeta {
 		},
 		{
 			ID: ClientProfileViaSLocalRU, LabelEN: "Via Secondary · local RU", LabelRU: "Через Secondary · RU с телефона",
-			HelpEN: "RU/banks/geo on phone ISP; rest via secondary.",
-			HelpRU: "RU/банки/geo с ISP телефона; остальное через secondary.",
+			HelpEN: "RU/banks/geo on phone ISP; rest via secondary; client ads reject.",
+			HelpRU: "RU/банки/geo с ISP телефона; остальное через secondary; ads reject на клиенте.",
 			Operator: true,
 		},
 		{
@@ -57,6 +58,12 @@ func ClientProfiles() []ClientProfileMeta {
 			HelpRU: "Не-RU с ISP телефона; RU через core (P может отдать в S exit).",
 			Operator: true,
 		},
+		{
+			ID: ClientProfileUplinkAB, LabelEN: "Uplink AB · lab only", LabelRU: "Uplink AB · только тесты",
+			HelpEN: "Only experimental AB paths (nomux/wg/ws/…); switch inside this profile. Not for daily use.",
+			HelpRU: "Только экспериментальные AB-пути; переключение внутри профиля. Не для повседневного использования.",
+			Operator: true,
+		},
 	}
 }
 
@@ -73,6 +80,8 @@ func NormalizeClientProfile(p string) string {
 		return ClientProfileViaPSplitSrv
 	case "4b", "via-p-split-client", "p-split-client", "split-client":
 		return ClientProfileViaPSplitCli
+	case "ab", "uplink-ab", "ab-lab", "uplink_ab":
+		return ClientProfileUplinkAB
 	default:
 		return ClientProfileViaSFull
 	}
@@ -100,7 +109,7 @@ func SingBoxClientJSONProfile(e ClientEndpoints, profileID string) ([]byte, erro
 	case ClientProfileViaSLocalRU:
 		return singBoxClientJSONFor(e, clientJSONOpts{
 			wantSecondary: true, wantCore: true, wantCoreViaS: true,
-			ruDirectOnClient: true, finalPrefer: "secondary",
+			ruDirectOnClient: true, clientAdsReject: true, finalPrefer: "secondary",
 		})
 	case ClientProfileViaPFull:
 		return singBoxClientJSONFor(e, clientJSONOpts{
@@ -108,16 +117,18 @@ func SingBoxClientJSONProfile(e ClientEndpoints, profileID string) ([]byte, erro
 			ruDirectOnClient: false, finalPrefer: "core",
 		})
 	case ClientProfileViaPSplitSrv:
-		// Client sends everything to core; P applies RU→ru-exit (step 1).
 		return singBoxClientJSONFor(e, clientJSONOpts{
 			wantSecondary: false, wantCore: true, wantCoreViaS: false,
 			ruDirectOnClient: false, finalPrefer: "core",
 		})
 	case ClientProfileViaPSplitCli:
-		// Non-RU direct on phone; RU via core.
 		return singBoxClientJSONFor(e, clientJSONOpts{
 			wantSecondary: false, wantCore: true, wantCoreViaS: false,
 			ruDirectOnClient: true, finalPrefer: "core",
+		})
+	case ClientProfileUplinkAB:
+		return singBoxClientJSONFor(e, clientJSONOpts{
+			wantABOnly: true, ruDirectOnClient: false, finalPrefer: "",
 		})
 	default:
 		return nil, fmt.Errorf("unknown client profile %q", profileID)
@@ -128,6 +139,8 @@ type clientJSONOpts struct {
 	wantSecondary    bool
 	wantCore         bool
 	wantCoreViaS     bool // core-via-secondary detour
+	wantABOnly       bool // uplink AB lab: only ab-* outbounds
 	ruDirectOnClient bool
+	clientAdsReject  bool // attach ads rule-set → reject
 	finalPrefer      string // secondary | core
 }
