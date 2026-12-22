@@ -286,7 +286,8 @@ func formatUserHubHTML(name string) string {
 	b.WriteString(`<tg-button-row align="left">`)
 	b.WriteString(`<tg-button type="callback_data" style="primary" data="u:access:` + name + `:hub">` + T("btn_link") + `</tg-button>`)
 	b.WriteString(`<tg-button type="callback_data" style="primary" data="u:access:` + name + `:sub">` + T("btn_sub") + `</tg-button>`)
-	b.WriteString(`<tg-button type="callback_data" data="u:subprof:` + name + `">📡 sub</tg-button>`)
+	// Cycle subscription content profile (secondary↔primary↔both) — not the same as "Подписка" URL.
+	b.WriteString(`<tg-button type="callback_data" data="u:subprof:` + name + `">` + T("btn_subprof") + ` · ` + esc(prof) + `</tg-button>`)
 	b.WriteString(`</tg-button-row>` + nl)
 	b.WriteString(`<tg-button-row align="left">`)
 	b.WriteString(`<tg-button type="callback_data" data="u:kind:` + name + `:device">📺 device</tg-button>`)
