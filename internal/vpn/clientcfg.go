@@ -405,7 +405,8 @@ func vlessOutbound(tag, host string, port int, uuid, sniName, pbk, sid string, d
 // SingBoxClientJSON builds the legacy WL-oriented client (profile via-s-local-ru).
 // Prefer SingBoxClientJSONProfile for explicit modes (PLAN-SINGBOX-CLIENT-PROFILES).
 func SingBoxClientJSON(e ClientEndpoints) ([]byte, error) {
-	return SingBoxClientJSONProfile(e, ClientProfileViaSLocalRU)
+	// Default matches remote /sub/.../sing-box.json (via-s-full).
+	return SingBoxClientJSONProfile(e, ClientProfileViaSFull)
 }
 
 // singBoxClientJSONFor is the shared generator for client remote profiles.

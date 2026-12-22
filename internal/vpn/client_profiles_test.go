@@ -90,18 +90,31 @@ func TestSingBoxClientJSONProfile_ViaPFull(t *testing.T) {
 	}
 }
 
-func TestSingBoxClientJSON_StillLocalRU(t *testing.T) {
-	// Legacy SingBoxClientJSON == profile 2
+func TestSingBoxClientJSON_DefaultIsViaSFull(t *testing.T) {
 	b, err := SingBoxClientJSON(sampleEndpoints())
 	if err != nil {
 		t.Fatal(err)
 	}
 	s := string(b)
 	if !strings.Contains(s, `"default": "secondary"`) {
-		t.Fatal("legacy default secondary")
+		t.Fatal("default secondary")
 	}
+	if strings.Contains(s, "core-via-secondary") {
+		t.Fatal("default via-s-full must not include core-via-secondary")
+	}
+	if strings.Contains(s, "geoip-ru") {
+		t.Fatal("default via-s-full has no client RU direct")
+	}
+}
+
+func TestSingBoxClientJSONProfile_LocalRUHasCoreViaS(t *testing.T) {
+	b, err := SingBoxClientJSONProfile(sampleEndpoints(), ClientProfileViaSLocalRU)
+	if err != nil {
+		t.Fatal(err)
+	}
+	s := string(b)
 	if !strings.Contains(s, "core-via-secondary") {
-		t.Fatal("legacy includes core-via-secondary")
+		t.Fatal("via-s-local-ru should include core-via-secondary")
 	}
 }
 
