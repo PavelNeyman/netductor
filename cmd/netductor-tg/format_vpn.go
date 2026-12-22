@@ -1029,7 +1029,7 @@ func sendKaringShortcutsGuide(token string, chat int64, userName string) {
 }
 
 
-// sendSingBoxClientDocument writes a fresh client JSON and sends it as a Telegram document.
+// sendSingBoxClientDocument writes client JSON (default profile) and lists remote profile URLs for operators.
 func sendSingBoxClientDocument(token string, chat int64, name string) {
 	body, err := vpn.SubscriptionSingBoxJSON(name)
 	if err != nil {
@@ -1049,4 +1049,21 @@ func sendSingBoxClientDocument(token string, chat int64, name string) {
 		fmt.Fprintln(os.Stderr, "sendSingBoxClientDocument:", err)
 		sendHTML(token, chat, "❌ send document: "+esc(err.Error()), userAccessHubKeyboard(name))
 	}
+	// Remote profile URLs (operator: all five; others: via-s-full only).
+	base := redirectBase()
+	tok, _ := vpn.EnsureSubToken(name)
+	if base == "" || tok == "" {
+		return
+	}
+	op := vpn.IsClientProfileOperatorUser(name)
+	var lines []string
+	lines = append(lines, "🔗 <b>Remote profiles</b> (SFM Dashboard → Remote)")
+	for _, meta := range vpn.ClientProfiles() {
+		if meta.Operator && !op {
+			continue
+		}
+		u := strings.TrimRight(base, "/") + "/sub/" + tok + "/sing-box/" + meta.ID + ".json"
+		lines = append(lines, "• <code>"+esc(meta.ID)+"</code> — "+esc(meta.LabelRU)+"\n<code>"+esc(u)+"</code>")
+	}
+	sendHTML(token, chat, strings.Join(lines, "\n"), userAccessHubKeyboard(name))
 }

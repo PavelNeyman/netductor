@@ -165,10 +165,16 @@ func WriteSubscriptionFiles(name string) error {
 	return nil
 }
 
-// SubProfileOf returns effective profile for UI.
 // SubscriptionSingBoxJSON returns a full client config (TUN + VLESS Reality) for official SFI/SFM / pure sing-box.
 // Prefer remote profile URL over base64 vless list when the client expects JSON.
+// Default remote JSON is via-s-full (RU split on secondary).
 func SubscriptionSingBoxJSON(name string) ([]byte, error) {
+	return SubscriptionSingBoxJSONProfile(name, ClientProfileViaSFull)
+}
+
+// SubscriptionSingBoxJSONProfile builds client JSON for a named remote profile.
+// Non-operator users may only receive via-s-full (and legacy local-ru for default URL).
+func SubscriptionSingBoxJSONProfile(name, profileID string) ([]byte, error) {
 	r, err := loadRegistry()
 	if err != nil {
 		return nil, err
@@ -180,9 +186,31 @@ func SubscriptionSingBoxJSON(name string) ([]byte, error) {
 	if !u.Enabled {
 		return nil, fmt.Errorf("user disabled")
 	}
+	id := NormalizeClientProfile(profileID)
+	op := IsClientProfileOperatorUser(name)
+	if !ClientProfileAllowed(id, op) {
+		return nil, fmt.Errorf("profile %s not allowed for this user", id)
+	}
 	e := ResolveClientEndpoints(name, u.UUID)
-	return SingBoxClientJSON(e)
+	return SingBoxClientJSONProfile(e, id)
 }
+
+// IsClientProfileOperatorUser: multi-profile pickers (TG/API) for operator-class accounts.
+func IsClientProfileOperatorUser(name string) bool {
+	name = strings.TrimSpace(name)
+	if name == "" {
+		return false
+	}
+	if strings.EqualFold(name, "operator") {
+		return true
+	}
+	if SubProfileOf(name) == SubBoth {
+		return true
+	}
+	return UplinkABUserAllowed(name)
+}
+
+// SubProfileOf returns effective subscription list profile for UI.
 
 func SubProfileOf(name string) string {
 	r, err := loadRegistry()

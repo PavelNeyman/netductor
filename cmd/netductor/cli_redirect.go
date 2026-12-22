@@ -242,15 +242,36 @@ func handleSubscription(w http.ResponseWriter, r *http.Request) {
 		http.NotFound(w, r)
 		return
 	}
-	// GET /sub/{token}/sing-box.json — full client JSON for official SFI/SFM / pure sing-box
+	// GET /sub/{token}/sing-box.json — default client JSON
+	// GET /sub/{token}/sing-box/{profile}.json — named profile (operator multi-profile)
 	if len(parts) >= 2 && (parts[1] == "sing-box.json" || parts[1] == "sing-box" || parts[1] == "singbox.json" || parts[1] == "singbox") {
-		body, err := vpn.SubscriptionSingBoxJSON(user)
+		profile := ""
+		if len(parts) >= 3 && strings.TrimSpace(parts[2]) != "" {
+			profile = strings.TrimSuffix(parts[2], ".json")
+		}
+		if q := strings.TrimSpace(r.URL.Query().Get("profile")); q != "" {
+			profile = q
+		}
+		var body []byte
+		var err error
+		if profile == "" {
+			body, err = vpn.SubscriptionSingBoxJSON(user)
+			profile = vpn.ClientProfileViaSFull
+		} else {
+			body, err = vpn.SubscriptionSingBoxJSONProfile(user, profile)
+			profile = vpn.NormalizeClientProfile(profile)
+		}
 		if err != nil {
-			http.Error(w, "unavailable: "+err.Error(), 503)
+			msg := err.Error()
+			code := 503
+			if strings.Contains(msg, "not allowed") {
+				code = 403
+			}
+			http.Error(w, "unavailable: "+msg, code)
 			return
 		}
 		w.Header().Set("Content-Type", "application/json; charset=utf-8")
-		w.Header().Set("Content-Disposition", `attachment; filename="nd-sing-box-`+user+`.json"`)
+		w.Header().Set("Content-Disposition", `attachment; filename="nd-sing-box-`+user+`-`+profile+`.json"`)
 		w.Header().Set("Cache-Control", "no-store")
 		w.Header().Set("X-Content-Type-Options", "nosniff")
 		_, _ = w.Write(body)

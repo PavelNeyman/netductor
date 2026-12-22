@@ -652,7 +652,7 @@ func WriteClientConfigs(name, uuid string) error {
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return err
 	}
-	sb, err := SingBoxClientJSON(e)
+	sb, err := SingBoxClientJSONProfile(e, ClientProfileViaSFull)
 	if err != nil {
 		return err
 	}

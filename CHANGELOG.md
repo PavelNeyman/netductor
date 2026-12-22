@@ -1,3 +1,8 @@
+## 0.9.805
+
+### Added
+- **sing-box remote profiles (steps 3–4):** `GET /sub/{token}/sing-box/{profile}.json` (+ `?profile=`), operator gate, TG lists remote URLs. Default `/sing-box.json` and on-disk client JSON → **via-s-full**.
+
 ## 0.9.804
 
 ### Added
