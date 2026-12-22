@@ -402,10 +402,9 @@ func vlessOutbound(tag, host string, port int, uuid, sniName, pbk, sid string, d
 	return o
 }
 
-// SingBoxClientJSON builds the legacy WL-oriented client (profile via-s-local-ru).
+// SingBoxClientJSON is the default remote client JSON (via-s-full).
 // Prefer SingBoxClientJSONProfile for explicit modes (PLAN-SINGBOX-CLIENT-PROFILES).
 func SingBoxClientJSON(e ClientEndpoints) ([]byte, error) {
-	// Default matches remote /sub/.../sing-box.json (via-s-full).
 	return SingBoxClientJSONProfile(e, ClientProfileViaSFull)
 }
 
@@ -436,35 +435,19 @@ func singBoxClientJSONFor(e ClientEndpoints, opt clientJSONOpts) ([]byte, error)
 	}
 	secHost := clientDialHost(e.SecondaryHost)
 	coreHost := strings.TrimSpace(e.CoreHost)
-	var mainChoices []string
+	var haveSecondary, haveCore bool
 	var abChoices []string
-	var preferred string
 
 	if opt.wantSecondary && hasRelay {
 		if secHost == "" {
 			secHost = strings.TrimSpace(e.SecondaryHost)
 		}
 		outbounds = append(outbounds, vlessOutbound("secondary", secHost, secPort, e.UUID, e.SecondarySNI, e.SecondaryPBK, e.SecondarySID, ""))
-		mainChoices = append(mainChoices, "secondary")
-		if preferred == "" {
-			preferred = "secondary"
-		}
+		haveSecondary = true
 	}
-if opt.wantCore && hasCore {
+	if opt.wantCore && hasCore {
 		outbounds = append(outbounds, vlessOutbound("core", coreHost, corePort, e.UUID, e.CoreSNI, e.CorePBK, e.CoreSID, ""))
-		mainChoices = append(mainChoices, "core")
-		if preferred == "" || opt.finalPrefer == "core" {
-			preferred = "core"
-		}
-	}
-	if preferred == "" && len(mainChoices) > 0 {
-		preferred = mainChoices[0]
-	}
-	if opt.finalPrefer == "secondary" && containsStr(mainChoices, "secondary") {
-		preferred = "secondary"
-	}
-	if opt.finalPrefer == "core" && containsStr(mainChoices, "core") {
-		preferred = "core"
+		haveCore = true
 	}
 
 	// Uplink A/B lives only in the dedicated uplink-ab profile (not mixed into daily configs).
@@ -472,7 +455,6 @@ if opt.wantCore && hasCore {
 		if !hasRelay {
 			return nil, fmt.Errorf("uplink-ab requires secondary endpoints")
 		}
-		// Same gate as ClientProfileAllowedForUser for uplink-ab: fleet operator OR AB allowlist.
 		if e.Name == "" || !(IsFullClientProfileOperator(e.Name) || UplinkABUserAllowed(e.Name)) {
 			return nil, fmt.Errorf("uplink-ab not enabled for this user")
 		}
@@ -507,33 +489,25 @@ if opt.wantCore && hasCore {
 		if len(abChoices) == 0 {
 			return nil, fmt.Errorf("uplink-ab: no AB profiles resolved (enable paths / material)")
 		}
-		preferred = abChoices[0]
 	}
 
-	// Daily profiles: one purpose-built egress, no selector "groups".
-	// AB lab only: selector among ab-* paths (that is the point of the lab profile).
 	if !opt.wantABOnly {
-		if opt.wantSecondary && !containsStr(mainChoices, "secondary") {
+		if opt.wantSecondary && !haveSecondary {
 			return nil, fmt.Errorf("secondary endpoints required for this client profile")
 		}
-		if opt.wantCore && !containsStr(mainChoices, "core") {
+		if opt.wantCore && !haveCore {
 			return nil, fmt.Errorf("core endpoints required for this client profile")
 		}
 	}
+
 	final := "direct"
 	if opt.wantABOnly {
-		if len(abChoices) == 0 {
-			return nil, fmt.Errorf("uplink-ab: no AB outbounds")
-		}
 		sel := append([]string{}, abChoices...)
 		sel = append(sel, "direct")
-		if preferred == "" {
-			preferred = abChoices[0]
-		}
 		outbounds = append(outbounds, map[string]any{
 			"type": "selector", "tag": "proxy",
 			"outbounds": sel,
-			"default":   preferred,
+			"default":   abChoices[0],
 		})
 		final = "proxy"
 	} else {
@@ -545,53 +519,65 @@ if opt.wantCore && hasCore {
 		case "direct":
 			final = "direct"
 		default:
-			if preferred != "" {
-				final = preferred
-			} else if len(mainChoices) > 0 {
-				final = mainChoices[0]
+			if haveSecondary {
+				final = "secondary"
+			} else if haveCore {
+				final = "core"
 			}
 		}
 		if final == "" {
 			return nil, fmt.Errorf("client profile has no egress outbound")
 		}
-		// finalPrefer secondary/core must match built outbounds (checked above).
-		if (final == "secondary" || final == "core") && !containsStr(mainChoices, final) {
-			return nil, fmt.Errorf("client profile egress %q missing from outbounds", final)
+		if final == "secondary" && !haveSecondary {
+			return nil, fmt.Errorf("client profile egress secondary missing")
+		}
+		if final == "core" && !haveCore {
+			return nil, fmt.Errorf("client profile egress core missing")
 		}
 	}
 
+	needYa := opt.ruDirectOnClient || opt.ruViaCore
 	dnsRules := []any{}
-	if opt.ruDirectOnClient || opt.ruViaCore {
+	if needYa {
 		dnsRules = []any{
 			map[string]any{"domain_suffix": RuDirectSuffixes(), "server": "ya"},
 			map[string]any{"domain_keyword": RuDirectKeywords(), "server": "ya"},
 		}
 	}
 
+	// boot: no detour — resolve outbound server names / rule-set hosts without the tunnel.
+	// ya: only when client-side RU split (local RU DNS).
+	// remote: general queries via final (tunnel or direct per profile).
+	dnsServers := []any{
+		map[string]any{"type": "udp", "tag": "boot", "server": "9.9.9.9"},
+	}
+	if needYa {
+		dnsServers = append(dnsServers, map[string]any{"type": "udp", "tag": "ya", "server": "77.88.8.8"})
+	}
+	dnsServers = append(dnsServers, map[string]any{"type": "udp", "tag": "remote", "server": "9.9.9.9", "detour": final})
+
 	routeRules := []any{
 		map[string]any{"action": "sniff"},
 		map[string]any{"protocol": "dns", "action": "hijack-dns"},
-		map[string]any{"ip_is_private": true, "outbound": "direct"},
+		map[string]any{"ip_is_private": true, "action": "route", "outbound": "direct"},
 		map[string]any{"network": "udp", "port": 443, "action": "reject"},
 		map[string]any{"ip_version": 6, "action": "reject"},
 	}
 	if opt.ruDirectOnClient {
-		// Profile 2: RU/banks/geo stay on phone ISP; rest uses final (secondary).
 		routeRules = append(routeRules,
-			map[string]any{"domain_suffix": RuDirectSuffixes(), "outbound": "direct"},
-			map[string]any{"domain_keyword": RuDirectKeywords(), "outbound": "direct"},
-			map[string]any{"rule_set": []string{"geoip-ru"}, "outbound": "direct"},
+			map[string]any{"domain_suffix": RuDirectSuffixes(), "action": "route", "outbound": "direct"},
+			map[string]any{"domain_keyword": RuDirectKeywords(), "action": "route", "outbound": "direct"},
+			map[string]any{"rule_set": []string{"geoip-ru"}, "action": "route", "outbound": "direct"},
 		)
 	}
 	if opt.ruViaCore {
-		// Profile 4b: only RU through core; non-RU stays final=direct (phone ISP).
-		if !containsStr(mainChoices, "core") {
+		if !haveCore {
 			return nil, fmt.Errorf("via-p-split-client requires core endpoints")
 		}
 		routeRules = append(routeRules,
-			map[string]any{"domain_suffix": RuDirectSuffixes(), "outbound": "core"},
-			map[string]any{"domain_keyword": RuDirectKeywords(), "outbound": "core"},
-			map[string]any{"rule_set": []string{"geoip-ru"}, "outbound": "core"},
+			map[string]any{"domain_suffix": RuDirectSuffixes(), "action": "route", "outbound": "core"},
+			map[string]any{"domain_keyword": RuDirectKeywords(), "action": "route", "outbound": "core"},
+			map[string]any{"rule_set": []string{"geoip-ru"}, "action": "route", "outbound": "core"},
 		)
 	}
 	if opt.clientAdsReject {
@@ -601,13 +587,9 @@ if opt.wantCore && hasCore {
 	cfg := map[string]any{
 		"log": map[string]any{"level": "warn"},
 		"dns": map[string]any{
-			"servers": []any{
-				map[string]any{"type": "udp", "tag": "ya", "server": "77.88.8.8"},
-				map[string]any{"type": "udp", "tag": "quad9", "server": "9.9.9.9", "detour": final},
-				map[string]any{"type": "udp", "tag": "google", "server": "8.8.8.8", "detour": final},
-			},
+			"servers":  dnsServers,
 			"rules":    dnsRules,
-			"final":    "quad9",
+			"final":    "remote",
 			"strategy": "ipv4_only",
 		},
 		"inbounds": []any{
@@ -623,17 +605,17 @@ if opt.wantCore && hasCore {
 			"rules":                   routeRules,
 			"final":                   final,
 			"auto_detect_interface":   true,
-			"default_domain_resolver": "ya",
+			"default_domain_resolver": "boot",
 		},
 	}
-	// rule_set + HTTP client only when remote downloads are required (geoip / ads).
+
+	needHTTP := false
 	if route, ok := cfg["route"].(map[string]any); ok {
 		var sets []any
-		needHTTP := false
 		if opt.ruDirectOnClient || opt.ruViaCore {
 			sets = append(sets, map[string]any{
 				"tag": "geoip-ru", "type": "remote", "format": "binary",
-				"url": "https://raw.githubusercontent.com/SagerNet/sing-geoip/rule-set/geoip-ru.srs",
+				"url":         "https://raw.githubusercontent.com/SagerNet/sing-geoip/rule-set/geoip-ru.srs",
 				"http_client": "rule-download",
 			})
 			needHTTP = true
@@ -653,14 +635,17 @@ if opt.wantCore && hasCore {
 			route["rule_set"] = sets
 		}
 		if needHTTP {
+			// Download rule-sets off-tunnel (official pattern: explicit detour direct).
 			route["default_http_client"] = "rule-download"
-			cfg["http_clients"] = []any{map[string]any{"tag": "rule-download"}}
+			cfg["http_clients"] = []any{
+				map[string]any{"tag": "rule-download", "detour": "direct"},
+			}
 		}
 	}
 	if cidrs := AdminNodeDirectCIDRs(); len(cidrs) > 0 {
 		if route, ok := cfg["route"].(map[string]any); ok {
 			if rules, ok := route["rules"].([]any); ok {
-				admin := map[string]any{"ip_cidr": cidrs, "outbound": "direct"}
+				admin := map[string]any{"ip_cidr": cidrs, "action": "route", "outbound": "direct"}
 				ins := 3
 				if ins > len(rules) {
 					ins = len(rules)
@@ -673,7 +658,13 @@ if opt.wantCore && hasCore {
 			}
 		}
 	}
-	AttachClientExperimentalClashAPI(cfg)
+	// Clash API only when selector exists (uplink-ab). Daily single-egress profiles skip it.
+	if opt.wantABOnly {
+		AttachClientExperimentalClashAPI(cfg)
+	} else if needHTTP {
+		// Remote rule-sets benefit from cache_file without clash_api.
+		AttachClientRuleSetCache(cfg)
+	}
 	return json.MarshalIndent(cfg, "", "  ")
 }
 
@@ -685,7 +676,6 @@ func containsStr(ss []string, want string) bool {
 	}
 	return false
 }
-
 
 // ShadowrocketJSON helper + URIs (relay first).
 func ShadowrocketJSON(e ClientEndpoints) ([]byte, error) {

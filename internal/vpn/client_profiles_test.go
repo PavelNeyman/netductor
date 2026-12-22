@@ -273,6 +273,18 @@ func TestSingBoxClientJSONProfile_ViaSFullNoHTTPClient(t *testing.T) {
 	if strings.Contains(s, "core-via-secondary") {
 		t.Fatal("core-via-secondary removed")
 	}
+	if strings.Contains(s, "clash_api") {
+		t.Fatal("via-s-full must not attach clash_api")
+	}
+	if strings.Contains(s, "77.88.8.8") {
+		t.Fatal("via-s-full must not include ya DNS (only client RU-split profiles)")
+	}
+	if !strings.Contains(s, `"tag": "boot"`) {
+		t.Fatal("want boot DNS for default_domain_resolver")
+	}
+	if strings.Contains(s, "8.8.8.8") {
+		t.Fatal("google DNS removed as redundant")
+	}
 }
 
 func TestSingBoxClientJSONProfile_LocalRUHasHTTPClient(t *testing.T) {
@@ -283,5 +295,22 @@ func TestSingBoxClientJSONProfile_LocalRUHasHTTPClient(t *testing.T) {
 	s := string(b)
 	if !strings.Contains(s, "http_clients") {
 		t.Fatal("via-s-local-ru needs http_clients for remote geoip")
+	}
+	if !strings.Contains(s, "77.88.8.8") {
+		t.Fatal("local-ru needs ya DNS")
+	}
+	var m map[string]any
+	if err := json.Unmarshal(b, &m); err != nil {
+		t.Fatal(err)
+	}
+	ok := false
+	for _, x := range m["http_clients"].([]any) {
+		xm, _ := x.(map[string]any)
+		if xm != nil && xm["tag"] == "rule-download" && xm["detour"] == "direct" {
+			ok = true
+		}
+	}
+	if !ok {
+		t.Fatal("rule-download needs detour direct")
 	}
 }

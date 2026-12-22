@@ -98,3 +98,15 @@ func AttachClientExperimentalClashAPI(cfg map[string]any) {
 	}
 }
 
+// AttachClientRuleSetCache enables experimental.cache_file for remote rule-sets without clash_api.
+func AttachClientRuleSetCache(cfg map[string]any) {
+	if cfg == nil {
+		return
+	}
+	exp, _ := cfg["experimental"].(map[string]any)
+	if exp == nil {
+		exp = map[string]any{}
+	}
+	exp["cache_file"] = map[string]any{"enabled": true}
+	cfg["experimental"] = exp
+}

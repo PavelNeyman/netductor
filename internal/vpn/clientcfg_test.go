@@ -64,18 +64,30 @@ func TestSingBoxClientJSON_RUDirect(t *testing.T) {
 	}
 	exp, _ := m["experimental"].(map[string]any)
 	if exp == nil {
-		t.Fatal("expected experimental.clash_api for selector control")
+		t.Fatal("expected experimental.cache_file for remote rule-sets")
 	}
-	ca, _ := exp["clash_api"].(map[string]any)
-	if ca == nil || ca["external_controller"] == nil {
-		t.Fatal("missing clash_api.external_controller")
+	if exp["clash_api"] != nil {
+		t.Fatal("single-egress local-ru must not attach clash_api")
 	}
 	cf, _ := exp["cache_file"].(map[string]any)
 	if cf == nil || cf["enabled"] != true {
 		t.Fatal("expected experimental.cache_file.enabled for remote rule-sets")
 	}
+	if !strings.Contains(s, `"detour": "direct"`) && !strings.Contains(s, `"detour":"direct"`) {
+		// http_clients.rule-download must dial direct (not via final tunnel)
+		hc, _ := m["http_clients"].([]any)
+		ok := false
+		for _, x := range hc {
+			xm, _ := x.(map[string]any)
+			if xm != nil && xm["tag"] == "rule-download" && xm["detour"] == "direct" {
+				ok = true
+			}
+		}
+		if !ok {
+			t.Fatal("http_clients rule-download needs detour direct")
+		}
+	}
 }
-
 
 func TestShadowrocketRoutingHasGEOIP(t *testing.T) {
 	rules := ShadowrocketRuDirectRules()
@@ -87,7 +99,6 @@ func TestShadowrocketRoutingHasGEOIP(t *testing.T) {
 		t.Fatal("keyword")
 	}
 }
-
 
 func TestSingBoxClientJSON_NoSelectorDaily(t *testing.T) {
 	e := ClientEndpoints{
@@ -123,7 +134,6 @@ func TestSingBoxClientJSON_NoSelectorDaily(t *testing.T) {
 		t.Fatal("unexpected ab-* outbound without uplink-ab enabled")
 	}
 }
-
 
 func TestSingBoxClientJSON_DefaultViaSFull(t *testing.T) {
 	e := ClientEndpoints{
