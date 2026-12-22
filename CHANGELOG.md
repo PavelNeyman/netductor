@@ -1,3 +1,11 @@
+## 0.9.814
+
+### GeoIP (option A)
+- `EnsureLocalGeoIPRU`: host curl to `/var/lib/netductor/geoip-ru.srs` if missing (primary `vpn apply` + secondary install)
+
+### Client profiles
+- Restored separate catalog entries for `via-p-full` and `via-p-split-server` (UI labels); server behaviour still shared until per-profile exit exists
+
 ## 0.9.813
 
 ### Client profiles

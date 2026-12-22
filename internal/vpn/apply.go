@@ -61,6 +61,8 @@ func ApplyConfig() error {
 		su.Flow = ""
 		svcUsers = append(svcUsers, su)
 	}
+	// Option A: each node fetches its own geoip file (same path as secondary install).
+	_ = EnsureLocalGeoIPRU()
 	outbounds, routeRules, finalOut, ruleSets := buildOutboundsAndRoute()
 	route := map[string]any{
 		"rules": routeRules,

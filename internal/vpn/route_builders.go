@@ -253,16 +253,14 @@ func buildOutboundsAndRoute() (outbounds []any, routeRules []any, finalOut strin
 	return
 }
 
-const primaryGeoIPRUPath = "/var/lib/netductor/geoip-ru.srs"
-
 func primaryHasLocalGeoIPRU() bool {
-	st, err := os.Stat(primaryGeoIPRUPath)
+	st, err := os.Stat(LocalGeoIPRUPath)
 	return err == nil && st.Size() > 0
 }
 
 func primaryGeoIPRURuleSet() map[string]any {
 	return map[string]any{
-		"tag": "geoip-ru", "type": "local", "format": "binary", "path": primaryGeoIPRUPath,
+		"tag": "geoip-ru", "type": "local", "format": "binary", "path": LocalGeoIPRUPath,
 	}
 }
 
