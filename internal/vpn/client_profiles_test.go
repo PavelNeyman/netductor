@@ -23,8 +23,8 @@ func TestNormalizeClientProfile(t *testing.T) {
 	if NormalizeClientProfile("2") != ClientProfileViaSLocalRU {
 		t.Fatal("2")
 	}
-	if NormalizeClientProfile("via-p-full") != ClientProfileViaPFull {
-		t.Fatal("via-p-full")
+	if NormalizeClientProfile("via-p-full") != ClientProfileViaPSplitSrv {
+		t.Fatal("via-p-full -> via-p-split-server")
 	}
 }
 
@@ -241,5 +241,22 @@ func TestSingBoxClientJSONProfile_MissingCore(t *testing.T) {
 	e.CoreHost, e.CorePBK = "", ""
 	if _, err := SingBoxClientJSONProfile(e, ClientProfileViaPFull); err == nil {
 		t.Fatal("expected error without core")
+	}
+}
+
+func TestClientProfilesCatalogSingleViaP(t *testing.T) {
+	for _, m := range ClientProfiles() {
+		if m.ID == ClientProfileViaPFull {
+			t.Fatal("via-p-full must not appear in catalog")
+		}
+	}
+	n := 0
+	for _, m := range ClientProfiles() {
+		if m.ID == ClientProfileViaPSplitSrv {
+			n++
+		}
+	}
+	if n != 1 {
+		t.Fatalf("want 1 Via Primary, got %d", n)
 	}
 }

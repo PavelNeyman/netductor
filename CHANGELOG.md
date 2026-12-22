@@ -1,3 +1,11 @@
+## 0.9.815
+
+### Option C — Via Primary + fleet RU exit
+- Single catalog profile **Via Primary** (`via-p-split-server`); aliases `via-p-full`/`3`/`4a`
+- TG: clearer RU exit help + status on exit menu; Nodes list labels Via Primary
+- Web: RU exit ON / OFF / Refresh
+- No per-user exit, no second UUID
+
 ## 0.9.814
 
 ### GeoIP (option A)

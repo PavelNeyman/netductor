@@ -335,7 +335,9 @@ func handleCallback(token string, cq *callbackQuery, admin int64) {
 		}
 		reply(token, chat, msgID, title+"<pre>"+esc(out)+"</pre>"+nl+formatRelayListHTML(), relayKeyboard())
 	case "m:relay:exit:menu", "m:secondary:exit:menu":
-		reply(token, chat, msgID, T("ru_exit_help"), relayKeyboard())
+		ex := strings.TrimSpace(runND("secondary", "exit", "status"))
+		nl := string([]byte{10})
+		reply(token, chat, msgID, T("ru_exit_help")+nl+nl+"<b>Status</b>"+nl+"<code>"+esc(ex)+"</code>", relayKeyboard())
 	case "m:relay:exit:on", "m:secondary:exit:on":
 		out := runND("secondary", "exit", "on")
 		reply(token, chat, msgID, func() string {

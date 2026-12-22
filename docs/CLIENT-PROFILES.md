@@ -42,7 +42,9 @@ Non-operators receive only `via-s-full` (403 on other profile IDs).
 
 Missing secondary/core endpoints → JSON generation **errors** (no silent all-direct config).
 
-`via-p-full` is a **legacy URL alias** of `via-p-split-server` (same JSON). RU vs non-RU on P is controlled by **`exit_enabled`** (CLI/API), not by a second client profile.
+IDs `via-p-full` / `3` / `4a` normalize to **`via-p-split-server`**. RU path on P = **`exit_enabled` only**.
+
+**Option C:** one **Via Primary** remote profile + fleet-wide **RU exit** toggle (TG Nodes / Web / `netductor secondary exit`). No second UUID, no per-user exit.
 
 **Primary `ru-exit` is global** (when exit target is configured): any traffic that arrives on core and matches RU domain/keyword rules goes `ru-exit`→S. There is no per-client-profile switch on P. Practical effect:
 

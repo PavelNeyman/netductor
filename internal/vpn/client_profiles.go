@@ -9,8 +9,8 @@ import (
 const (
 	ClientProfileViaSFull     = "via-s-full"         // 1: all via secondary; RU split on S
 	ClientProfileViaSLocalRU  = "via-s-local-ru"     // 2: RU direct on phone; rest via S
-	ClientProfileViaPFull     = "via-p-full"         // 3: all via core/primary
-	ClientProfileViaPSplitSrv = "via-p-split-server" // 4a: all via core; RU exit on P
+	ClientProfileViaPFull     = "via-p-full"         // alias -> via-p-split-server (option C)
+	ClientProfileViaPSplitSrv = "via-p-split-server" // sole Via-Primary catalog ID; RU split = exit_enabled
 	ClientProfileViaPSplitCli = "via-p-split-client" // 4b: non-RU direct on phone; RU via core
 	ClientProfileUplinkAB     = "uplink-ab"          // operator AB lab: only ab-* outbounds
 )
@@ -41,15 +41,9 @@ func ClientProfiles() []ClientProfileMeta {
 			Operator: true,
 		},
 		{
-			ID: ClientProfileViaPFull, LabelEN: "Via Primary · full", LabelRU: "Через Primary · всё",
-			HelpEN:   "All traffic via primary (core). No secondary hop.",
-			HelpRU:   "Весь трафик через primary (core). Без secondary.",
-			Operator: true,
-		},
-		{
-			ID: ClientProfileViaPSplitSrv, LabelEN: "Via Primary · RU exit on server", LabelRU: "Через Primary · RU-exit на сервере",
-			HelpEN:   "All via core; on P only RU goes ru-exit→S, non-RU from primary IP.",
-			HelpRU:   "Всё через core; на P только RU → ru-exit→S, остальное IP primary.",
+			ID: ClientProfileViaPSplitSrv, LabelEN: "Via Primary", LabelRU: "Через Primary",
+			HelpEN:   "All traffic via core. RU→S only when fleet RU-exit is ON (TG Nodes / CLI / Web). via-p-full is URL alias.",
+			HelpRU:   "Весь трафик через core. RU→S только если RU-exit ВКЛ (TG Nodes / CLI / Web). via-p-full — алиас URL.",
 			Operator: true,
 		},
 		{
@@ -74,9 +68,7 @@ func NormalizeClientProfile(p string) string {
 		return ClientProfileViaSFull
 	case "2", "local-ru", "via-s-local-ru", "s-local-ru", "wl":
 		return ClientProfileViaSLocalRU
-	case "3", "via-p", "via-p-full", "core", "primary":
-		return ClientProfileViaPFull
-	case "4a", "via-p-split-server", "p-split-server", "split-server":
+	case "3", "via-p", "via-p-full", "core", "primary", "4a", "via-p-split-server", "p-split-server", "split-server":
 		return ClientProfileViaPSplitSrv
 	case "4b", "via-p-split-client", "p-split-client", "split-client":
 		return ClientProfileViaPSplitCli
@@ -133,8 +125,7 @@ func SingBoxClientJSONProfile(e ClientEndpoints, profileID string) ([]byte, erro
 			ruDirectOnClient: true, clientAdsReject: true, finalPrefer: "secondary",
 		})
 	case ClientProfileViaPFull, ClientProfileViaPSplitSrv:
-		// Same client JSON today: both send all traffic to core. Server RU split is global exit_enabled
-		// (not per-profile). Distinct IDs kept for UI; true per-profile exit is backlog.
+		// Option C: all→core; RU split is global exit_enabled on primary.
 		return singBoxClientJSONFor(e, clientJSONOpts{
 			wantSecondary: false, wantCore: true, wantCoreViaS: false,
 			ruDirectOnClient: false, finalPrefer: "core",

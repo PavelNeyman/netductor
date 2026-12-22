@@ -20,10 +20,14 @@ var primarySingBoxInstallBusy atomic.Bool
 
 func formatRelayListHTML() string {
 	_ = runND("secondary", "status")
-	ex := strings.TrimSpace(runND("secondary", "exit"))
+	ex := strings.TrimSpace(runND("secondary", "exit", "status"))
 	nl := string([]byte{10})
 	body := formatNodesListHTML()
-	return "📡 <b>Nodes / secondary</b>" + nl + "RU exit: <code>" + esc(ex) + "</code>" + nl + nl + body + nl + formatRelayActionsHTML()
+	head := "📡 <b>Nodes / secondary</b>" + nl + "RU exit (Via Primary): <code>" + esc(ex) + "</code>"
+	if getLang() != "en" {
+		head = "📡 <b>Nodes / secondary</b>" + nl + "RU-выход (Через Primary): <code>" + esc(ex) + "</code>"
+	}
+	return head + nl + nl + body + nl + formatRelayActionsHTML()
 }
 
 // nodeCard is the single view-model for TG node screens (primary, secondary, edge).

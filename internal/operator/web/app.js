@@ -1672,7 +1672,13 @@ function mountButtons(){
       <div class="row"><div><label>secondary cmd</label><input id="secCmd"/></div><div></div></div>
       <button class="primary" type="button" data-act="sec-cmd">Secondary cmd</button>
       <button class="primary" type="button" data-act="sec-sync">Secondary sync</button>
-      <button class="primary" type="button" data-act="sec-exit">Secondary exit toggle info</button>`;
+      <div class="row gap" style="flex-wrap:wrap;align-items:center">
+        <span id="sec-exit-status" class="muted">RU exit: …</span>
+        <button class="primary" type="button" data-act="sec-exit-on">RU exit ON</button>
+        <button type="button" data-act="sec-exit-off">RU exit OFF</button>
+        <button type="button" data-act="sec-exit-status">Refresh</button>
+      </div>
+      <p class="muted" style="margin-top:.5rem">Fleet-wide for Via Primary (core). ON = RU via secondary exit; OFF = all from primary IP. Not per-user.</p>`;
     }
     if(sec==='edge'){
       h+=`<div class="row" style="margin-top:.75rem"><div><label>device_id</label><input id="edgeId"/></div>
@@ -1882,7 +1888,27 @@ const special = {
   'sites-push': async()=>{ return nodeFetch('/api/sites/push-rsc',{method:'POST',body:JSON.stringify({site_id:document.getElementById('siteId').value.trim(),rsc:document.getElementById('siteRsc').value})}); },
   'sec-cmd': async()=>{ return nodeFetch('/api/secondary/cmd',{method:'POST',body:JSON.stringify({cmd:document.getElementById('secCmd').value.trim()})}); },
   'sec-sync': async()=>{ return nodeFetch('/api/secondary/sync',{method:'POST',body:'{}'}); },
-  'sec-exit': async()=>{ return nodeFetch('/api/secondary/exit'); },
+  'sec-exit-status': async()=>{
+    const j = await nodeFetch('/api/secondary/exit');
+    const el = document.getElementById('sec-exit-status');
+    const on = j && (j.exit_enabled === true || (j.data && j.data.exit_enabled === true));
+    if (el) el.textContent = 'RU exit: ' + (on ? 'ON' : 'OFF');
+    return j;
+  },
+  'sec-exit-on': async()=>{
+    const j = await nodeFetch('/api/secondary/exit', {method:'POST', body: JSON.stringify({enabled: true})});
+    const el = document.getElementById('sec-exit-status');
+    const on = j && (j.exit_enabled === true || (j.data && j.data.exit_enabled === true));
+    if (el) el.textContent = 'RU exit: ' + (on ? 'ON' : 'OFF');
+    return j;
+  },
+  'sec-exit-off': async()=>{
+    const j = await nodeFetch('/api/secondary/exit', {method:'POST', body: JSON.stringify({enabled: false})});
+    const el = document.getElementById('sec-exit-status');
+    const on = j && (j.exit_enabled === true || (j.data && j.data.exit_enabled === true));
+    if (el) el.textContent = 'RU exit: ' + (on ? 'ON' : 'OFF');
+    return j;
+  },
   'edge-act': async()=>{ const id=document.getElementById('edgeId').value.trim(); const act=document.getElementById('edgeAction').value; return nodeFetch('/api/edge/'+act,{method:'POST',body:JSON.stringify({device_id:id})}); },
   'edge-guest': async()=>{ const did=document.getElementById('guestDid').value.trim(); const act=document.getElementById('guestAct').value; if(act==='status') return nodeFetch('/api/edge/guest/status'+(did?('?device_id='+encodeURIComponent(did)):'')); return nodeFetch('/api/edge/guest/'+act,{method:'POST',body:JSON.stringify({device_id:did})}); },
   'edge-recovery': async()=>{ return nodeFetch('/api/edge/recovery',{method:'POST',body:JSON.stringify({site_id:document.getElementById('edgeRecSite').value.trim()})}); },

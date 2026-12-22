@@ -8,8 +8,7 @@
 |--|--|--|
 | `via-s-full` | **По умолчанию всем** | Весь трафик → secondary. RU-split на S. |
 | `via-s-local-ru` | Оператор | RU с телефона; остальное → secondary; ads reject. |
-| `via-p-full` | — | **Алиас** `via-p-split-server` (старые URL; в UI нет). |
-| `via-p-split-server` | Оператор | Всё → core; на **P** только RU → ru-exit→S. |
+| `via-p-split-server` (алиасы: `via-p-full`, `via-p`, `3`, `4a`) | Оператор | Всё → **core**. RU→S только при **`exit_enabled`** (TG Nodes / CLI / Web). |
 | `via-p-split-client` | Оператор | Не-RU с телефона; RU → core. |
 | `uplink-ab` | Оператор (лаб) | **Только** AB-пути; переключение внутри профиля. |
 
@@ -37,6 +36,8 @@ Uplink AB не смешивается с повседневными профил
 
 - exit **выкл** → оба профиля = IP primary;
 - exit **вкл** → для RU оба ведут себя как 4a (не-RU — IP primary).
+
+**Вариант C:** один remote **Через Primary** + глобальный **RU-выход**. Без второго UUID.
 
 На P правила exit: **domain_suffix / domain_keyword**, и **`geoip-ru` → ru-exit**, если есть `/var/lib/netductor/geoip-ru.srs` (как на secondary, local file).
 
