@@ -240,6 +240,29 @@ func formatDevicesListHTML(page int) string {
 	return b.String()
 }
 
+
+// subProfileLabelUI: table value for subscription content profile (not the URL button).
+func subProfileLabelUI(prof string) string {
+	ru := getLang() != "en"
+	switch vpn.NormalizeSubProfile(prof) {
+	case vpn.SubPrimary:
+		if ru {
+			return "primary (ядро / abroad)"
+		}
+		return "primary (core / abroad)"
+	case vpn.SubBoth:
+		if ru {
+			return "both (egress + primary)"
+		}
+		return "both (egress + primary)"
+	default:
+		if ru {
+			return "secondary (egress)"
+		}
+		return "secondary (egress)"
+	}
+}
+
 func formatUserHubHTML(name string) string {
 	nl := string([]byte{10})
 	raw := runVPN("list")
@@ -273,7 +296,7 @@ func formatUserHubHTML(name string) string {
 	b.WriteString("<tr><td>status</td><td>" + icon + " <code>" + esc(en) + "</code></td></tr>" + nl)
 	b.WriteString(fmt.Sprintf("<tr><td>limit</td><td><code>%.0f</code> GiB</td></tr>"+nl, lim))
 	prof := vpn.SubProfileOf(name)
-	b.WriteString(fmt.Sprintf("<tr><td>sub profile</td><td><code>%s</code></td></tr>"+nl, esc(prof)))
+	b.WriteString(fmt.Sprintf("<tr><td><b>%s</b></td><td><code>%s</code></td></tr>"+nl, T("th_subprof"), esc(subProfileLabelUI(prof))))
 
 	kind := "user"
 	if vpn.IsDeviceProfile(name) {
@@ -286,8 +309,8 @@ func formatUserHubHTML(name string) string {
 	b.WriteString(`<tg-button-row align="left">`)
 	b.WriteString(`<tg-button type="callback_data" style="primary" data="u:access:` + name + `:hub">` + T("btn_link") + `</tg-button>`)
 	b.WriteString(`<tg-button type="callback_data" style="primary" data="u:access:` + name + `:sub">` + T("btn_sub") + `</tg-button>`)
-	// Cycle subscription content profile (secondary↔primary↔both) — not the same as "Подписка" URL.
-	b.WriteString(`<tg-button type="callback_data" data="u:subprof:` + name + `">` + T("btn_subprof") + ` · ` + esc(prof) + `</tg-button>`)
+	// Cycle profile only; current value lives in the table row above (not in button caption).
+	b.WriteString(`<tg-button type="callback_data" data="u:subprof:` + name + `">` + T("btn_subprof") + `</tg-button>`)
 	b.WriteString(`</tg-button-row>` + nl)
 	b.WriteString(`<tg-button-row align="left">`)
 	b.WriteString(`<tg-button type="callback_data" data="u:kind:` + name + `:device">📺 device</tg-button>`)
