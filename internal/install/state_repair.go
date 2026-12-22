@@ -19,6 +19,11 @@ func RepairStateOnUpgrade() []string {
 	} else {
 		notes = append(notes, "le renew hooks ok")
 	}
+	if err := InstallClientAdsTimer(); err != nil {
+		notes = append(notes, "client-ads timer: "+err.Error())
+	} else if ClientAdsTimerActive() {
+		notes = append(notes, "client-ads timer ok")
+	}
 
 	mtlsDir := filepath.Join(paths.EtcDir(), "secrets", "mtls")
 	files := []string{

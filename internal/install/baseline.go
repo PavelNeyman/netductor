@@ -55,6 +55,9 @@ func CheckHostBaseline() BaselineReport {
 		r.WatchdogOK = false
 		r.Issues = append(r.Issues, "netductor-stack-watchdog.timer not active")
 	}
+	if role.IsControl(r.RoleFile) && !ClientAdsTimerActive() {
+		r.Issues = append(r.Issues, "netductor-client-ads.timer not active (host-baseline / stack apply installs it)")
+	}
 
 	diskRole := r.RoleFile
 	if !role.AcceptsRoleFile(diskRole) {

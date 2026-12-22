@@ -615,8 +615,9 @@ func singBoxClientJSONFor(e ClientEndpoints, opt clientJSONOpts) ([]byte, error)
 		if opt.ruDirectOnClient || opt.ruViaCore {
 			sets = append(sets, map[string]any{
 				"tag": "geoip-ru", "type": "remote", "format": "binary",
-				"url":         "https://raw.githubusercontent.com/SagerNet/sing-geoip/rule-set/geoip-ru.srs",
-				"http_client": "rule-download",
+				"url":             "https://raw.githubusercontent.com/SagerNet/sing-geoip/rule-set/geoip-ru.srs",
+				"http_client":     "rule-download",
+				"update_interval": "168h",
 			})
 			needHTTP = true
 		}
