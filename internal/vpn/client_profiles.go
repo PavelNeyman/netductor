@@ -127,8 +127,9 @@ func SingBoxClientJSONProfile(e ClientEndpoints, profileID string) ([]byte, erro
 			ruDirectOnClient: false, finalPrefer: "secondary",
 		})
 	case ClientProfileViaSLocalRU:
+		// Only secondary + direct; RU/geo on phone; no core / no selector groups.
 		return singBoxClientJSONFor(e, clientJSONOpts{
-			wantSecondary: true, wantCore: true, wantCoreViaS: true,
+			wantSecondary: true, wantCore: false, wantCoreViaS: false,
 			ruDirectOnClient: true, clientAdsReject: true, finalPrefer: "secondary",
 		})
 	case ClientProfileViaPFull:
@@ -137,14 +138,16 @@ func SingBoxClientJSONProfile(e ClientEndpoints, profileID string) ([]byte, erro
 			ruDirectOnClient: false, finalPrefer: "core",
 		})
 	case ClientProfileViaPSplitSrv:
+		// All traffic to core; RU split is on primary (ru-exit).
 		return singBoxClientJSONFor(e, clientJSONOpts{
 			wantSecondary: false, wantCore: true, wantCoreViaS: false,
 			ruDirectOnClient: false, finalPrefer: "core",
 		})
 	case ClientProfileViaPSplitCli:
+		// Non-RU on phone ISP; RU via core only — no multi-outbound groups.
 		return singBoxClientJSONFor(e, clientJSONOpts{
 			wantSecondary: false, wantCore: true, wantCoreViaS: false,
-			ruDirectOnClient: true, finalPrefer: "core",
+			ruViaCore: true, finalPrefer: "direct",
 		})
 	case ClientProfileUplinkAB:
 		return singBoxClientJSONFor(e, clientJSONOpts{
@@ -158,9 +161,10 @@ func SingBoxClientJSONProfile(e ClientEndpoints, profileID string) ([]byte, erro
 type clientJSONOpts struct {
 	wantSecondary    bool
 	wantCore         bool
-	wantCoreViaS     bool // core-via-secondary detour
-	wantABOnly       bool // uplink AB lab: only ab-* outbounds
-	ruDirectOnClient bool
-	clientAdsReject  bool   // attach ads rule-set → reject
-	finalPrefer      string // secondary | core
+	wantCoreViaS     bool // legacy dual-hop; unused by current profiles
+	wantABOnly       bool // uplink AB lab: only ab-* outbounds (+ selector)
+	ruDirectOnClient bool // profile 2: RU/geo → direct, rest → egress
+	ruViaCore        bool // profile 4b: RU/geo → core, final = direct (non-RU local)
+	clientAdsReject  bool // attach ads rule-set → reject
+	finalPrefer      string // secondary | core | direct — single egress, no selector
 }

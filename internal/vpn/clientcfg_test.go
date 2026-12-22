@@ -89,7 +89,7 @@ func TestShadowrocketRoutingHasGEOIP(t *testing.T) {
 }
 
 
-func TestSingBoxClientJSON_Selector(t *testing.T) {
+func TestSingBoxClientJSON_NoSelectorDaily(t *testing.T) {
 	e := ClientEndpoints{
 		Name: "t", UUID: "00000000-0000-0000-0000-000000000001",
 		CoreHost: "1.2.3.4", CorePort: 443, CoreSNI: "api.vk.me",
@@ -102,29 +102,23 @@ func TestSingBoxClientJSON_Selector(t *testing.T) {
 		t.Fatal(err)
 	}
 	s := string(b)
-	for _, need := range []string{
-		`"type": "selector"`, `"tag": "proxy"`,
-		`"default": "secondary"`, `"final": "proxy"`,
-	} {
-		if !strings.Contains(s, need) {
-			t.Fatalf("missing %q", need)
-		}
+	if strings.Contains(s, `"type": "selector"`) {
+		t.Fatal("daily profiles must not expose selector groups")
 	}
 	if strings.Contains(s, `"tag": "auto"`) || strings.Contains(s, `"type": "urltest"`) {
-		t.Fatal("urltest auto must not be injected; default is stable secondary RU-split")
+		t.Fatal("urltest auto must not be injected")
 	}
-	if strings.Contains(s, "core-via-secondary") {
-		t.Fatal("via-s-full must not include core-via-secondary")
+	if strings.Contains(s, "core-via-secondary") || strings.Contains(s, `"tag": "core"`) {
+		t.Fatal("via-s-full must not include core outbounds")
 	}
 	var m map[string]any
 	if err := json.Unmarshal(b, &m); err != nil {
 		t.Fatal(err)
 	}
 	route, _ := m["route"].(map[string]any)
-	if route["final"] != "proxy" {
-		t.Fatalf("final=%v", route["final"])
+	if route["final"] != "secondary" {
+		t.Fatalf("final=%v want secondary", route["final"])
 	}
-	// AB off by default in empty state dir — must not inject ab-* tags
 	if strings.Contains(s, `"tag": "ab-`) || strings.Contains(s, `"tag":"ab-`) {
 		t.Fatal("unexpected ab-* outbound without uplink-ab enabled")
 	}
@@ -145,7 +139,10 @@ func TestSingBoxClientJSON_DefaultViaSFull(t *testing.T) {
 	if strings.Contains(s, "geoip-ru") {
 		t.Fatal("default via-s-full must not put RU direct on the client")
 	}
-	if !strings.Contains(s, `"default": "secondary"`) && !strings.Contains(s, `"default":"secondary"`) {
-		t.Fatal("expected secondary as selector default")
+	if strings.Contains(s, `"type": "selector"`) {
+		t.Fatal("no selector on via-s-full")
+	}
+	if !strings.Contains(s, `"final": "secondary"`) && !strings.Contains(s, `"final":"secondary"`) {
+		t.Fatal("expected route.final secondary")
 	}
 }

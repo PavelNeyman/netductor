@@ -83,8 +83,11 @@ func TestSingBoxClientJSONProfile_ViaSFull(t *testing.T) {
 	if strings.Contains(s, `"tag": "core"`) {
 		t.Fatal("via-s-full should not include core path")
 	}
-	if !strings.Contains(s, `"default": "secondary"`) {
-		t.Fatal("default secondary")
+	if strings.Contains(s, `"type": "selector"`) {
+		t.Fatal("via-s-full must not use selector groups")
+	}
+	if !strings.Contains(s, `"final": "secondary"`) && !strings.Contains(s, `"final":"secondary"`) {
+		t.Fatal("final secondary")
 	}
 }
 
@@ -100,8 +103,11 @@ func TestSingBoxClientJSONProfile_ViaPFull(t *testing.T) {
 	if strings.Contains(s, `"tag": "secondary"`) {
 		t.Fatal("via-p-full must not use secondary")
 	}
-	if !strings.Contains(s, `"default": "core"`) {
-		t.Fatal("default core")
+	if strings.Contains(s, `"type": "selector"`) {
+		t.Fatal("via-p-full must not use selector groups")
+	}
+	if !strings.Contains(s, `"final": "core"`) && !strings.Contains(s, `"final":"core"`) {
+		t.Fatal("final core")
 	}
 }
 
@@ -111,8 +117,11 @@ func TestSingBoxClientJSON_DefaultIsViaSFull(t *testing.T) {
 		t.Fatal(err)
 	}
 	s := string(b)
-	if !strings.Contains(s, `"default": "secondary"`) {
-		t.Fatal("default secondary")
+	if strings.Contains(s, `"type": "selector"`) {
+		t.Fatal("no selector")
+	}
+	if !strings.Contains(s, `"final": "secondary"`) && !strings.Contains(s, `"final":"secondary"`) {
+		t.Fatal("final secondary")
 	}
 	if strings.Contains(s, "core-via-secondary") {
 		t.Fatal("default via-s-full must not include core-via-secondary")
@@ -122,14 +131,20 @@ func TestSingBoxClientJSON_DefaultIsViaSFull(t *testing.T) {
 	}
 }
 
-func TestSingBoxClientJSONProfile_LocalRUHasCoreViaS(t *testing.T) {
+func TestSingBoxClientJSONProfile_LocalRUOnlySecondary(t *testing.T) {
 	b, err := SingBoxClientJSONProfile(sampleEndpoints(), ClientProfileViaSLocalRU)
 	if err != nil {
 		t.Fatal(err)
 	}
 	s := string(b)
-	if !strings.Contains(s, "core-via-secondary") {
-		t.Fatal("via-s-local-ru should include core-via-secondary")
+	if strings.Contains(s, "core-via-secondary") || strings.Contains(s, `"tag": "core"`) {
+		t.Fatal("via-s-local-ru must only use secondary + direct")
+	}
+	if strings.Contains(s, `"type": "selector"`) {
+		t.Fatal("no selector on local-ru")
+	}
+	if !strings.Contains(s, "geoip-ru") {
+		t.Fatal("local-ru needs geoip-ru")
 	}
 }
 
@@ -139,6 +154,31 @@ func TestNormalizeClientProfile_UplinkAB(t *testing.T) {
 	}
 	if NormalizeClientProfile("uplink-ab") != ClientProfileUplinkAB {
 		t.Fatal("uplink-ab")
+	}
+}
+
+func TestSingBoxClientJSONProfile_SplitClientRUViaCore(t *testing.T) {
+	b, err := SingBoxClientJSONProfile(sampleEndpoints(), ClientProfileViaPSplitCli)
+	if err != nil {
+		t.Fatal(err)
+	}
+	s := string(b)
+	if strings.Contains(s, `"type": "selector"`) {
+		t.Fatal("4b must not use selector groups")
+	}
+	if strings.Contains(s, `"tag": "secondary"`) {
+		t.Fatal("4b is core-only for RU path")
+	}
+	if !strings.Contains(s, `"outbound": "core"`) {
+		t.Fatal("4b routes RU to core")
+	}
+	var m map[string]any
+	if err := json.Unmarshal(b, &m); err != nil {
+		t.Fatal(err)
+	}
+	route, _ := m["route"].(map[string]any)
+	if route["final"] != "direct" {
+		t.Fatalf("4b final want direct got %v", route["final"])
 	}
 }
 

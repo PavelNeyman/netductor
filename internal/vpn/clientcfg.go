@@ -514,14 +514,17 @@ func singBoxClientJSONFor(e ClientEndpoints, opt clientJSONOpts) ([]byte, error)
 		preferred = abChoices[0]
 	}
 
+	// Daily profiles: one purpose-built egress, no selector "groups".
+	// AB lab only: selector among ab-* paths (that is the point of the lab profile).
 	final := "direct"
-	allChoices := append(append([]string{}, mainChoices...), abChoices...)
-	if len(allChoices) > 0 {
-		sel := make([]string, 0, len(allChoices)+1)
-		sel = append(sel, allChoices...)
+	if opt.wantABOnly {
+		if len(abChoices) == 0 {
+			return nil, fmt.Errorf("uplink-ab: no AB outbounds")
+		}
+		sel := append([]string{}, abChoices...)
 		sel = append(sel, "direct")
 		if preferred == "" {
-			preferred = allChoices[0]
+			preferred = abChoices[0]
 		}
 		outbounds = append(outbounds, map[string]any{
 			"type": "selector", "tag": "proxy",
@@ -529,10 +532,36 @@ func singBoxClientJSONFor(e ClientEndpoints, opt clientJSONOpts) ([]byte, error)
 			"default":   preferred,
 		})
 		final = "proxy"
+	} else {
+		switch opt.finalPrefer {
+		case "secondary":
+			if containsStr(mainChoices, "secondary") {
+				final = "secondary"
+			} else if len(mainChoices) > 0 {
+				final = mainChoices[0]
+			}
+		case "core":
+			if containsStr(mainChoices, "core") {
+				final = "core"
+			} else if len(mainChoices) > 0 {
+				final = mainChoices[0]
+			}
+		case "direct":
+			final = "direct"
+		default:
+			if preferred != "" {
+				final = preferred
+			} else if len(mainChoices) > 0 {
+				final = mainChoices[0]
+			}
+		}
+		if final == "" {
+			final = "direct"
+		}
 	}
 
-	dnsRules := []any{}
-	if opt.ruDirectOnClient {
+		dnsRules := []any{}
+	if opt.ruDirectOnClient || opt.ruViaCore {
 		dnsRules = []any{
 			map[string]any{"domain_suffix": RuDirectSuffixes(), "server": "ya"},
 			map[string]any{"domain_keyword": RuDirectKeywords(), "server": "ya"},
@@ -547,10 +576,22 @@ func singBoxClientJSONFor(e ClientEndpoints, opt clientJSONOpts) ([]byte, error)
 		map[string]any{"ip_version": 6, "action": "reject"},
 	}
 	if opt.ruDirectOnClient {
+		// Profile 2: RU/banks/geo stay on phone ISP; rest uses final (secondary).
 		routeRules = append(routeRules,
 			map[string]any{"domain_suffix": RuDirectSuffixes(), "outbound": "direct"},
 			map[string]any{"domain_keyword": RuDirectKeywords(), "outbound": "direct"},
 			map[string]any{"rule_set": []string{"geoip-ru"}, "outbound": "direct"},
+		)
+	}
+	if opt.ruViaCore {
+		// Profile 4b: only RU through core; non-RU stays final=direct (phone ISP).
+		if !containsStr(mainChoices, "core") {
+			return nil, fmt.Errorf("via-p-split-client requires core endpoints")
+		}
+		routeRules = append(routeRules,
+			map[string]any{"domain_suffix": RuDirectSuffixes(), "outbound": "core"},
+			map[string]any{"domain_keyword": RuDirectKeywords(), "outbound": "core"},
+			map[string]any{"rule_set": []string{"geoip-ru"}, "outbound": "core"},
 		)
 	}
 	if opt.clientAdsReject {
@@ -601,7 +642,7 @@ func singBoxClientJSONFor(e ClientEndpoints, opt clientJSONOpts) ([]byte, error)
 	// rule_set: geoip-ru only when RU direct; ads rule-sets when clientAdsReject.
 	if route, ok := cfg["route"].(map[string]any); ok {
 		var sets []any
-		if opt.ruDirectOnClient {
+		if opt.ruDirectOnClient || opt.ruViaCore {
 			sets = append(sets, map[string]any{
 				"tag": "geoip-ru", "type": "remote", "format": "binary",
 				"url": "https://raw.githubusercontent.com/SagerNet/sing-geoip/rule-set/geoip-ru.srs",

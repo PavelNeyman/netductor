@@ -1,3 +1,11 @@
+## 0.9.810
+
+### Client remote profiles (SFM)
+- Daily profiles no longer emit a `selector` / `proxy` group — one purpose-built egress per JSON
+- `via-s-full` / `via-s-local-ru`: only `secondary` + `direct` (local-ru keeps client RU→direct + ads)
+- `via-p-*`: only `core` + `direct`; `via-p-split-client` (4b) routes RU→core, final=direct
+- `uplink-ab` still uses selector among `ab-*` paths only (lab)
+
 ## 0.9.809
 
 ### Fixed
