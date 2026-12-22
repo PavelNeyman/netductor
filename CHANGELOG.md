@@ -1,3 +1,8 @@
+## 0.9.803
+
+### Changed
+- **Primary RU-exit (4a foundation):** when secondary exit is enabled, only RU domain/keyword traffic uses `ru-exit` → S `:4443`; route `final` stays `direct` so non-RU egress keeps primary IP (was: all traffic via `ru-exit`).
+
 ## 0.9.796
 
 ### Added

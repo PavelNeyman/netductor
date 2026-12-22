@@ -245,6 +245,17 @@ func buildOutboundsAndRoute() (outbounds []any, routeRules []any, finalOut strin
 			},
 		},
 	})
-	finalOut = "ru-exit"
+	// 4a: only RU domains/keywords → ru-exit; non-RU stays on primary (final=direct).
+	// Previously finalOut=ru-exit sent *all* primary egress via S.
+	routeRules = append(routeRules, primaryRUExitRouteRules()...)
 	return
+}
+
+// primaryRUExitRouteRules sends Russian services through secondary exit-in (:4443).
+// final remains "direct" so foreign traffic exits primary IP.
+func primaryRUExitRouteRules() []any {
+	return []any{
+		map[string]any{"domain_suffix": RuDirectSuffixes(), "outbound": "ru-exit"},
+		map[string]any{"domain_keyword": RuDirectKeywords(), "outbound": "ru-exit"},
+	}
 }
