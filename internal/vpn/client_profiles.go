@@ -7,12 +7,12 @@ import (
 
 // Client sing-box remote profile IDs (PLAN-SINGBOX-CLIENT-PROFILES).
 const (
-	ClientProfileViaSFull     = "via-s-full"          // 1: all via secondary; RU split on S
-	ClientProfileViaSLocalRU  = "via-s-local-ru"      // 2: RU direct on phone; rest via S
-	ClientProfileViaPFull     = "via-p-full"          // 3: all via core/primary
-	ClientProfileViaPSplitSrv = "via-p-split-server"  // 4a: all via core; RU exit on P
-	ClientProfileViaPSplitCli = "via-p-split-client"  // 4b: non-RU direct on phone; RU via core
-	ClientProfileUplinkAB     = "uplink-ab"           // operator AB lab: only ab-* outbounds
+	ClientProfileViaSFull     = "via-s-full"         // 1: all via secondary; RU split on S
+	ClientProfileViaSLocalRU  = "via-s-local-ru"     // 2: RU direct on phone; rest via S
+	ClientProfileViaPFull     = "via-p-full"         // 3: all via core/primary
+	ClientProfileViaPSplitSrv = "via-p-split-server" // 4a: all via core; RU exit on P
+	ClientProfileViaPSplitCli = "via-p-split-client" // 4b: non-RU direct on phone; RU via core
+	ClientProfileUplinkAB     = "uplink-ab"          // operator AB lab: only ab-* outbounds
 )
 
 // ClientProfileMeta is UI-facing metadata for remote JSON profiles.
@@ -30,38 +30,38 @@ func ClientProfiles() []ClientProfileMeta {
 	return []ClientProfileMeta{
 		{
 			ID: ClientProfileViaSFull, LabelEN: "Via Secondary · full", LabelRU: "Через Secondary · всё",
-			HelpEN: "All traffic via secondary. RU sites exit S IP; rest uplink→P.",
-			HelpRU: "Весь трафик через secondary. RU — IP S; остальное uplink→P.",
+			HelpEN:   "All traffic via secondary. RU sites exit S IP; rest uplink→P.",
+			HelpRU:   "Весь трафик через secondary. RU — IP S; остальное uplink→P.",
 			Operator: false,
 		},
 		{
 			ID: ClientProfileViaSLocalRU, LabelEN: "Via Secondary · local RU", LabelRU: "Через Secondary · RU с телефона",
-			HelpEN: "RU/banks/geo on phone ISP; rest via secondary; client ads reject.",
-			HelpRU: "RU/банки/geo с ISP телефона; остальное через secondary; ads reject на клиенте.",
+			HelpEN:   "RU/banks/geo on phone ISP; rest via secondary; client ads reject.",
+			HelpRU:   "RU/банки/geo с ISP телефона; остальное через secondary; ads reject на клиенте.",
 			Operator: true,
 		},
 		{
 			ID: ClientProfileViaPFull, LabelEN: "Via Primary · full", LabelRU: "Через Primary · всё",
-			HelpEN: "All traffic via primary (core). No secondary hop.",
-			HelpRU: "Весь трафик через primary (core). Без secondary.",
+			HelpEN:   "All traffic via primary (core). No secondary hop.",
+			HelpRU:   "Весь трафик через primary (core). Без secondary.",
 			Operator: true,
 		},
 		{
 			ID: ClientProfileViaPSplitSrv, LabelEN: "Via Primary · RU exit on server", LabelRU: "Через Primary · RU-exit на сервере",
-			HelpEN: "All via core; on P only RU goes ru-exit→S, non-RU from primary IP.",
-			HelpRU: "Всё через core; на P только RU → ru-exit→S, остальное IP primary.",
+			HelpEN:   "All via core; on P only RU goes ru-exit→S, non-RU from primary IP.",
+			HelpRU:   "Всё через core; на P только RU → ru-exit→S, остальное IP primary.",
 			Operator: true,
 		},
 		{
 			ID: ClientProfileViaPSplitCli, LabelEN: "Via Primary · local non-RU", LabelRU: "Через Primary · не-RU с телефона",
-			HelpEN: "Non-RU on phone ISP; RU via core (P may send to S exit).",
-			HelpRU: "Не-RU с ISP телефона; RU через core (P может отдать в S exit).",
+			HelpEN:   "Non-RU on phone ISP; RU via core (P may send to S exit).",
+			HelpRU:   "Не-RU с ISP телефона; RU через core (P может отдать в S exit).",
 			Operator: true,
 		},
 		{
 			ID: ClientProfileUplinkAB, LabelEN: "Uplink AB · lab only", LabelRU: "Uplink AB · только тесты",
-			HelpEN: "Only experimental AB paths (nomux/wg/ws/…); switch inside this profile. Not for daily use.",
-			HelpRU: "Только экспериментальные AB-пути; переключение внутри профиля. Не для повседневного использования.",
+			HelpEN:   "Only experimental AB paths (nomux/wg/ws/…); switch inside this profile. Not for daily use.",
+			HelpRU:   "Только экспериментальные AB-пути; переключение внутри профиля. Не для повседневного использования.",
 			Operator: true,
 		},
 	}
@@ -87,14 +87,30 @@ func NormalizeClientProfile(p string) string {
 	}
 }
 
-// ClientProfileAllowed reports whether profileID may be issued for this user.
-// Non-operator profiles: only via-s-full. Operator allowlist is decided by caller (name/role).
+// ClientProfileAllowed is the coarse gate (operator = full multi-profile, not AB-lab-only).
+// Prefer ClientProfileAllowedForUser when the account name is known.
 func ClientProfileAllowed(profileID string, operator bool) bool {
 	id := NormalizeClientProfile(profileID)
 	if id == ClientProfileViaSFull {
 		return true
 	}
+	if id == ClientProfileUplinkAB {
+		return operator // full operator; AB-lab-only uses ClientProfileAllowedForUser
+	}
 	return operator
+}
+
+// ClientProfileAllowedForUser: via-s-full for everyone; uplink-ab for full operator or AB allowlist;
+// other operator profiles only for full operator (SubBoth / name operator) — not AB-lab-only.
+func ClientProfileAllowedForUser(name, profileID string) bool {
+	id := NormalizeClientProfile(profileID)
+	if id == ClientProfileViaSFull {
+		return true
+	}
+	if id == ClientProfileUplinkAB {
+		return IsFullClientProfileOperator(name) || UplinkABUserAllowed(name)
+	}
+	return IsFullClientProfileOperator(name)
 }
 
 // SingBoxClientJSONProfile builds remote client JSON for a named profile.
@@ -141,6 +157,6 @@ type clientJSONOpts struct {
 	wantCoreViaS     bool // core-via-secondary detour
 	wantABOnly       bool // uplink AB lab: only ab-* outbounds
 	ruDirectOnClient bool
-	clientAdsReject  bool // attach ads rule-set → reject
+	clientAdsReject  bool   // attach ads rule-set → reject
 	finalPrefer      string // secondary | core
 }

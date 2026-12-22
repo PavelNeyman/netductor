@@ -217,18 +217,41 @@ func loadLocalAdsDomains(limit int) []string {
 
 // clientRulesPublicBase is the public origin that serves /client-rules/* (same host as /sub).
 func clientRulesPublicBase() string {
-	if v := strings.TrimSpace(os.Getenv("NETDUCTOR_CLIENT_RULES_BASE")); v != "" {
-		return strings.TrimRight(v, "/")
+	for _, k := range []string{"NETDUCTOR_CLIENT_RULES_BASE", "NETDUCTOR_REDIRECT_BASE", "REDIRECT_BASE"} {
+		if v := strings.TrimSpace(os.Getenv(k)); v != "" {
+			return strings.TrimRight(v, "/")
+		}
 	}
-	// Mirror subscription public host from vpn_hostname / conf when set.
-	for _, rel := range []string{"vpn_hostname", "public_hostname", "secrets/vpn_hostname"} {
+	if b, err := os.ReadFile(filepath.Join(paths.EtcDir(), "netductor.conf")); err == nil {
+		for _, line := range strings.Split(string(b), "\n") {
+			line = strings.TrimSpace(line)
+			if line == "" || strings.HasPrefix(line, "#") {
+				continue
+			}
+			for _, pfx := range []string{"REDIRECT_BASE=", "NETDUCTOR_REDIRECT_BASE=", "NETDUCTOR_CLIENT_RULES_BASE="} {
+				if strings.HasPrefix(line, pfx) {
+					v := strings.Trim(strings.TrimSpace(strings.TrimPrefix(line, pfx)), "\"")
+					if v != "" {
+						return strings.TrimRight(v, "/")
+					}
+				}
+			}
+		}
+	}
+	for _, rel := range []string{
+		"secrets/redirect_base", "secrets/REDIRECT_BASE",
+		"vpn_hostname", "public_hostname", "secrets/vpn_hostname", "secrets/public_hostname",
+	} {
 		if b, err := os.ReadFile(filepath.Join(paths.EtcDir(), rel)); err == nil {
 			h := strings.TrimSpace(strings.Split(string(b), "\n")[0])
-			if h != "" && !strings.Contains(h, "://") {
-				return "https://" + h
+			if h == "" {
+				continue
 			}
-			if strings.HasPrefix(h, "https://") {
+			if strings.HasPrefix(h, "https://") || strings.HasPrefix(h, "http://") {
 				return strings.TrimRight(h, "/")
+			}
+			if !strings.Contains(h, "://") {
+				return "https://" + h
 			}
 		}
 	}
@@ -277,4 +300,3 @@ func ClientAdsStatus() string {
 	}
 	return strings.Join(parts, " ")
 }
-

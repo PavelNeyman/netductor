@@ -1,3 +1,10 @@
+## 0.9.807
+
+### Changed
+- **TG sing-box profiles:** compact 📋 copy buttons per profile (no URL dump); long URLs fall back to one-shot message.
+- **Profile ACL:** AB-lab allowlist gets only `uplink-ab` (+ default `via-s-full`); 2/3/4a/4b require full operator (SubBoth).
+- **Ads public base:** also reads REDIRECT_BASE / netductor.conf (same as /sub host).
+
 ## 0.9.806
 
 ### Added

@@ -40,6 +40,21 @@ func TestClientProfileAllowed(t *testing.T) {
 	}
 }
 
+func TestClientProfileAllowedForUser_ABOnly(t *testing.T) {
+	// Without registry SubBoth, a random name is not full operator.
+	name := "ab-lab-user-xyz"
+	if ClientProfileAllowedForUser(name, ClientProfileViaPFull) {
+		t.Fatal("non-operator must not get via-p-full")
+	}
+	if !ClientProfileAllowedForUser(name, ClientProfileViaSFull) {
+		t.Fatal("everyone via-s-full")
+	}
+	// Uplink AB without allowlist → denied
+	if ClientProfileAllowedForUser(name, ClientProfileUplinkAB) {
+		t.Fatal("AB without allowlist must fail")
+	}
+}
+
 func TestSingBoxClientJSONProfile_ViaSFull(t *testing.T) {
 	b, err := SingBoxClientJSONProfile(sampleEndpoints(), ClientProfileViaSFull)
 	if err != nil {

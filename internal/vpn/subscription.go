@@ -187,16 +187,15 @@ func SubscriptionSingBoxJSONProfile(name, profileID string) ([]byte, error) {
 		return nil, fmt.Errorf("user disabled")
 	}
 	id := NormalizeClientProfile(profileID)
-	op := IsClientProfileOperatorUser(name)
-	if !ClientProfileAllowed(id, op) {
+	if !ClientProfileAllowedForUser(name, id) {
 		return nil, fmt.Errorf("profile %s not allowed for this user", id)
 	}
 	e := ResolveClientEndpoints(name, u.UUID)
 	return SingBoxClientJSONProfile(e, id)
 }
 
-// IsClientProfileOperatorUser: multi-profile pickers (TG/API) for operator-class accounts.
-func IsClientProfileOperatorUser(name string) bool {
+// IsFullClientProfileOperator: all remote profiles (1–4b + AB). SubBoth or fixed operator name.
+func IsFullClientProfileOperator(name string) bool {
 	name = strings.TrimSpace(name)
 	if name == "" {
 		return false
@@ -204,10 +203,12 @@ func IsClientProfileOperatorUser(name string) bool {
 	if strings.EqualFold(name, "operator") {
 		return true
 	}
-	if SubProfileOf(name) == SubBoth {
-		return true
-	}
-	return UplinkABUserAllowed(name)
+	return SubProfileOf(name) == SubBoth
+}
+
+// IsClientProfileOperatorUser: show multi-profile UI (full operator or AB-lab account).
+func IsClientProfileOperatorUser(name string) bool {
+	return IsFullClientProfileOperator(name) || UplinkABUserAllowed(name)
 }
 
 // SubProfileOf returns effective subscription list profile for UI.

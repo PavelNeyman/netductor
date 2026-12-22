@@ -66,6 +66,17 @@ func handleCBUsers(token string, chat int64, msgID int, data string) bool {
 					sendSingBoxClientDocument(token, chat, name)
 					return true
 				}
+				if mode == "sbcopy" || strings.HasPrefix(mode, "sbcopy:") {
+					// u:access:name:sbcopy:<profile> — URL longer than copy_text limit
+					prof := strings.TrimPrefix(mode, "sbcopy:")
+					if prof == "" || prof == "sbcopy" {
+						if len(parts) >= 5 {
+							prof = parts[4]
+						}
+					}
+					sendSingBoxProfileURLOnce(token, chat, name, prof)
+					return true
+				}
 				showUserAccess(token, chat, msgID, name, mode)
 			case "link":
 				showUserAccess(token, chat, msgID, name, "hub")

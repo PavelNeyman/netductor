@@ -240,7 +240,6 @@ func formatDevicesListHTML(page int) string {
 	return b.String()
 }
 
-
 // subProfileLabelUI: table value for subscription content profile (not the URL button).
 func subProfileLabelUI(prof string) string {
 	ru := getLang() != "en"
@@ -687,6 +686,11 @@ func showUserAccess(token string, chat int64, msgID int, name, mode string) {
 	}
 	if mode == "singbox" || mode == "sing-box" || mode == "sbjson" {
 		kbRows = append(kbRows, []map[string]any{btn("📄 Download JSON file", "u:access:"+name+":singboxfile", "primary")})
+		if b := redirectBase(); b != "" {
+			if tok, err := vpn.EnsureSubToken(name); err == nil && tok != "" {
+				kbRows = append(kbRows, singBoxRemoteProfileCopyRows(name, b, tok)...)
+			}
+		}
 	}
 	kbRows = append(kbRows, []map[string]any{btn("✖️ Close share", "u:access:"+name+":hub", "")})
 	shareKB := map[string]any{"inline_keyboard": kbRows}
@@ -836,7 +840,6 @@ func sendSRProfileDocument(token string, chat int64, profile string) {
 	// Document may omit inline keys on some clients — follow-up nav message.
 	sendHTML(token, chat, "📥 <b>SR Config</b> · "+esc(profile)+"\n<i>file above · use buttons below</i>", nav)
 }
-
 
 // showKaringProfilePicker lists Clash Meta profiles for Karing one-tap import.
 func showKaringProfilePicker(token string, chat int64, msgID int, userName string) {
@@ -1028,8 +1031,7 @@ func sendKaringShortcutsGuide(token string, chat int64, userName string) {
 	}
 }
 
-
-// sendSingBoxClientDocument writes client JSON (default profile) and lists remote profile URLs for operators.
+// sendSingBoxClientDocument writes default JSON and a compact remote-profile picker (copy buttons, no URL spam).
 func sendSingBoxClientDocument(token string, chat int64, name string) {
 	body, err := vpn.SubscriptionSingBoxJSON(name)
 	if err != nil {
@@ -1049,21 +1051,85 @@ func sendSingBoxClientDocument(token string, chat int64, name string) {
 		fmt.Fprintln(os.Stderr, "sendSingBoxClientDocument:", err)
 		sendHTML(token, chat, "❌ send document: "+esc(err.Error()), userAccessHubKeyboard(name))
 	}
-	// Remote profile URLs (operator: all five; others: via-s-full only).
+	sendSingBoxRemoteProfilesPicker(token, chat, name)
+}
+
+// sendSingBoxRemoteProfilesPicker: short labels + 📋 copy_text (URL not printed).
+func sendSingBoxRemoteProfilesPicker(token string, chat int64, name string) {
 	base := redirectBase()
-	tok, _ := vpn.EnsureSubToken(name)
-	if base == "" || tok == "" {
+	tok, err := vpn.EnsureSubToken(name)
+	if base == "" || err != nil || tok == "" {
 		return
 	}
-	op := vpn.IsClientProfileOperatorUser(name)
-	var lines []string
-	lines = append(lines, "🔗 <b>Remote profiles</b> (SFM Dashboard → Remote)")
+	rows := singBoxRemoteProfileCopyRows(name, base, tok)
+	if len(rows) == 0 {
+		return
+	}
+	rows = append(rows, []map[string]any{btn("✖️ Close", "u:access:"+name+":hub", "")})
+	kb := map[string]any{"inline_keyboard": rows}
+	html := "🔗 <b>Remote profiles</b> · <code>" + esc(name) + "</code>\n"
+	html += "<i>SFM → Dashboard → Remote · tap 📋 to copy URL (not shown here).</i>"
+	sendHTML(token, chat, html, kb)
+}
+
+func singBoxRemoteProfileURL(base, tok, profileID string) string {
+	return strings.TrimRight(base, "/") + "/sub/" + tok + "/sing-box/" + profileID + ".json"
+}
+
+func singBoxProfileCopyLabel(meta vpn.ClientProfileMeta) string {
+	ru := getLang() != "en"
+	label := meta.LabelEN
+	if ru && meta.LabelRU != "" {
+		label = meta.LabelRU
+	}
+	// keep button text short for 2-per-row layout
+	if len(label) > 28 {
+		label = label[:27] + "…"
+	}
+	return "📋 " + label
+}
+
+// sendSingBoxProfileURLOnce posts a single remote URL (long-press to copy) when copy_text limit is exceeded.
+func sendSingBoxProfileURLOnce(token string, chat int64, name, profileID string) {
+	profileID = vpn.NormalizeClientProfile(profileID)
+	if !vpn.ClientProfileAllowedForUser(name, profileID) {
+		sendHTML(token, chat, "❌ profile not allowed", userAccessHubKeyboard(name))
+		return
+	}
+	base := redirectBase()
+	tok, err := vpn.EnsureSubToken(name)
+	if base == "" || err != nil || tok == "" {
+		sendHTML(token, chat, "❌ redirect base / token unavailable", userAccessHubKeyboard(name))
+		return
+	}
+	u := singBoxRemoteProfileURL(base, tok, profileID)
+	sendHTML(token, chat, "🔗 <code>"+esc(profileID)+"</code>\n<code>"+esc(u)+"</code>", userAccessHubKeyboard(name))
+}
+
+func singBoxRemoteProfileCopyRows(name, base, tok string) [][]map[string]any {
+	var rows [][]map[string]any
+	var row []map[string]any
 	for _, meta := range vpn.ClientProfiles() {
-		if meta.Operator && !op {
+		if !vpn.ClientProfileAllowedForUser(name, meta.ID) {
 			continue
 		}
-		u := strings.TrimRight(base, "/") + "/sub/" + tok + "/sing-box/" + meta.ID + ".json"
-		lines = append(lines, "• <code>"+esc(meta.ID)+"</code> — "+esc(meta.LabelRU)+"\n<code>"+esc(u)+"</code>")
+		u := singBoxRemoteProfileURL(base, tok, meta.ID)
+		label := singBoxProfileCopyLabel(meta)
+		var cell map[string]any
+		if len(u) <= 256 {
+			cell = btnCopy(label, u)
+		} else {
+			// Telegram copy_text limit — fall back to callback that posts the URL once.
+			cell = btn(label, "u:access:"+name+":sbcopy:"+meta.ID, "")
+		}
+		row = append(row, cell)
+		if len(row) >= 2 {
+			rows = append(rows, row)
+			row = nil
+		}
 	}
-	sendHTML(token, chat, strings.Join(lines, "\n"), userAccessHubKeyboard(name))
+	if len(row) > 0 {
+		rows = append(rows, row)
+	}
+	return rows
 }
