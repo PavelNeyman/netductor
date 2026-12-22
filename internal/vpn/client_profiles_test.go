@@ -260,3 +260,28 @@ func TestClientProfilesCatalogSingleViaP(t *testing.T) {
 		t.Fatalf("want 1 Via Primary, got %d", n)
 	}
 }
+
+func TestSingBoxClientJSONProfile_ViaSFullNoHTTPClient(t *testing.T) {
+	b, err := SingBoxClientJSONProfile(sampleEndpoints(), ClientProfileViaSFull)
+	if err != nil {
+		t.Fatal(err)
+	}
+	s := string(b)
+	if strings.Contains(s, "http_clients") || strings.Contains(s, "default_http_client") {
+		t.Fatal("via-s-full must not declare rule-set HTTP client without remote sets")
+	}
+	if strings.Contains(s, "core-via-secondary") {
+		t.Fatal("core-via-secondary removed")
+	}
+}
+
+func TestSingBoxClientJSONProfile_LocalRUHasHTTPClient(t *testing.T) {
+	b, err := SingBoxClientJSONProfile(sampleEndpoints(), ClientProfileViaSLocalRU)
+	if err != nil {
+		t.Fatal(err)
+	}
+	s := string(b)
+	if !strings.Contains(s, "http_clients") {
+		t.Fatal("via-s-local-ru needs http_clients for remote geoip")
+	}
+}

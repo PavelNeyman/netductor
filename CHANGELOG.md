@@ -1,3 +1,12 @@
+## 0.9.816
+
+### Client JSON hygiene
+- Omit `http_clients` / `default_http_client` unless remote rule-sets need them
+- Remove unused `wantCoreViaS` / core-via-secondary path
+
+### TG
+- RU exit ON copy: only RU via exit, not all primary traffic
+
 ## 0.9.815
 
 ### Option C — Via Primary + fleet RU exit

@@ -342,9 +342,9 @@ func handleCallback(token string, cq *callbackQuery, admin int64) {
 		out := runND("secondary", "exit", "on")
 		reply(token, chat, msgID, func() string {
 			if getLang() != "en" {
-				return "🇷🇺 <b>RU-выход ВКЛ</b>" + string([]byte{10}) + "<pre>" + esc(out) + "</pre>" + string([]byte{10}) + "<i>Трафик с primary через РФ</i>" + string([]byte{10}) + formatRelayActionsHTML()
+				return "🇷🇺 <b>RU-выход ВКЛ</b>" + string([]byte{10}) + "<pre>" + esc(out) + "</pre>" + string([]byte{10}) + "<i>Только RU (домены/geo) → exit на secondary; остальное с IP primary</i>" + string([]byte{10}) + formatRelayActionsHTML()
 			}
-			return "🇷🇺 <b>RU exit ON</b>" + string([]byte{10}) + "<pre>" + esc(out) + "</pre>" + string([]byte{10}) + "<i>Primary traffic exits via RU</i>" + string([]byte{10}) + formatRelayActionsHTML()
+			return "🇷🇺 <b>RU exit ON</b>" + string([]byte{10}) + "<pre>" + esc(out) + "</pre>" + string([]byte{10}) + "<i>RU domains/geo → secondary exit; other traffic from primary IP</i>" + string([]byte{10}) + formatRelayActionsHTML()
 		}(), relayKeyboard())
 	case "m:relay:exit:off", "m:secondary:exit:off":
 		out := runND("secondary", "exit", "off")

@@ -115,25 +115,25 @@ func SingBoxClientJSONProfile(e ClientEndpoints, profileID string) ([]byte, erro
 	switch id {
 	case ClientProfileViaSFull:
 		return singBoxClientJSONFor(e, clientJSONOpts{
-			wantSecondary: true, wantCore: false, wantCoreViaS: false,
+			wantSecondary: true, wantCore: false,
 			ruDirectOnClient: false, finalPrefer: "secondary",
 		})
 	case ClientProfileViaSLocalRU:
 		// Only secondary + direct; RU/geo on phone; no core / no selector groups.
 		return singBoxClientJSONFor(e, clientJSONOpts{
-			wantSecondary: true, wantCore: false, wantCoreViaS: false,
+			wantSecondary: true, wantCore: false,
 			ruDirectOnClient: true, clientAdsReject: true, finalPrefer: "secondary",
 		})
 	case ClientProfileViaPFull, ClientProfileViaPSplitSrv:
 		// Option C: all→core; RU split is global exit_enabled on primary.
 		return singBoxClientJSONFor(e, clientJSONOpts{
-			wantSecondary: false, wantCore: true, wantCoreViaS: false,
+			wantSecondary: false, wantCore: true,
 			ruDirectOnClient: false, finalPrefer: "core",
 		})
 	case ClientProfileViaPSplitCli:
 		// Non-RU on phone ISP; RU via core only — no multi-outbound groups.
 		return singBoxClientJSONFor(e, clientJSONOpts{
-			wantSecondary: false, wantCore: true, wantCoreViaS: false,
+			wantSecondary: false, wantCore: true,
 			ruViaCore: true, finalPrefer: "direct",
 		})
 	case ClientProfileUplinkAB:
@@ -148,7 +148,6 @@ func SingBoxClientJSONProfile(e ClientEndpoints, profileID string) ([]byte, erro
 type clientJSONOpts struct {
 	wantSecondary    bool
 	wantCore         bool
-	wantCoreViaS     bool // legacy dual-hop; unused by current profiles
 	wantABOnly       bool // uplink AB lab: only ab-* outbounds (+ selector)
 	ruDirectOnClient bool // profile 2: RU/geo → direct, rest → egress
 	ruViaCore        bool // profile 4b: RU/geo → core, final = direct (non-RU local)

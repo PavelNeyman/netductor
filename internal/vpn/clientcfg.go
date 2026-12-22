@@ -450,11 +450,7 @@ func singBoxClientJSONFor(e ClientEndpoints, opt clientJSONOpts) ([]byte, error)
 			preferred = "secondary"
 		}
 	}
-	if opt.wantCoreViaS && hasCore && hasRelay {
-		outbounds = append(outbounds, vlessOutbound("core-via-secondary", coreHost, corePort, e.UUID, e.CoreSNI, e.CorePBK, e.CoreSID, "secondary"))
-		mainChoices = append(mainChoices, "core-via-secondary")
-	}
-	if opt.wantCore && hasCore {
+if opt.wantCore && hasCore {
 		outbounds = append(outbounds, vlessOutbound("core", coreHost, corePort, e.UUID, e.CoreSNI, e.CorePBK, e.CoreSID, ""))
 		mainChoices = append(mainChoices, "core")
 		if preferred == "" || opt.finalPrefer == "core" {
@@ -624,42 +620,41 @@ func singBoxClientJSONFor(e ClientEndpoints, opt clientJSONOpts) ([]byte, error)
 		},
 		"outbounds": outbounds,
 		"route": map[string]any{
-			"rule_set": []any{
-				map[string]any{
-					"tag":         "geoip-ru",
-					"type":        "remote",
-					"format":      "binary",
-					"url":         "https://raw.githubusercontent.com/SagerNet/sing-geoip/rule-set/geoip-ru.srs",
-					"http_client": "rule-download",
-				},
-			},
 			"rules":                   routeRules,
 			"final":                   final,
 			"auto_detect_interface":   true,
 			"default_domain_resolver": "ya",
-			"default_http_client":     "rule-download",
-		},
-		"http_clients": []any{
-			map[string]any{"tag": "rule-download"},
 		},
 	}
-	// rule_set: geoip-ru only when RU direct; ads rule-sets when clientAdsReject.
+	// rule_set + HTTP client only when remote downloads are required (geoip / ads).
 	if route, ok := cfg["route"].(map[string]any); ok {
 		var sets []any
+		needHTTP := false
 		if opt.ruDirectOnClient || opt.ruViaCore {
 			sets = append(sets, map[string]any{
 				"tag": "geoip-ru", "type": "remote", "format": "binary",
 				"url": "https://raw.githubusercontent.com/SagerNet/sing-geoip/rule-set/geoip-ru.srs",
 				"http_client": "rule-download",
 			})
+			needHTTP = true
 		}
 		if opt.clientAdsReject {
-			sets = append(sets, clientAdsRuleSetEntries()...)
+			ads := clientAdsRuleSetEntries()
+			sets = append(sets, ads...)
+			for _, e := range ads {
+				if m, ok := e.(map[string]any); ok {
+					if m["type"] == "remote" || m["http_client"] != nil {
+						needHTTP = true
+					}
+				}
+			}
 		}
-		if len(sets) == 0 {
-			delete(route, "rule_set")
-		} else {
+		if len(sets) > 0 {
 			route["rule_set"] = sets
+		}
+		if needHTTP {
+			route["default_http_client"] = "rule-download"
+			cfg["http_clients"] = []any{map[string]any{"tag": "rule-download"}}
 		}
 	}
 	if cidrs := AdminNodeDirectCIDRs(); len(cidrs) > 0 {
