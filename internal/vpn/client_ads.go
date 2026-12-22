@@ -12,6 +12,9 @@ import (
 	"time"
 
 	"github.com/PavelNeyman/netductor/internal/paths"
+	"github.com/sagernet/sing-box/common/srs"
+	C "github.com/sagernet/sing-box/constant"
+	"github.com/sagernet/sing-box/option"
 )
 
 // Client ads lists: updater writes artifacts; generator only links them.
@@ -135,8 +138,66 @@ func UpdateClientAdsLists() (int, error) {
 	return len(domains), nil
 }
 
-// compileClientAdsSRS runs sing-box rule-set compile when the binary is available.
+// compileClientAdsSRS builds binary .srs in-process via sing-box common/srs
+// (no host sing-box binary required). Falls back to CLI if library path fails.
 func compileClientAdsSRS(srcJSON, outSRS string) error {
+	if err := compileClientAdsSRSLib(srcJSON, outSRS); err == nil {
+		return nil
+	} else {
+		fmt.Fprintln(os.Stderr, "ads-updater srs lib:", err)
+	}
+	return compileClientAdsSRSCLI(srcJSON, outSRS)
+}
+
+func compileClientAdsSRSLib(srcJSON, outSRS string) error {
+	raw, err := os.ReadFile(srcJSON)
+	if err != nil {
+		return err
+	}
+	var src struct {
+		Version int `json:"version"`
+		Rules   []struct {
+			DomainSuffix []string `json:"domain_suffix"`
+		} `json:"rules"`
+	}
+	if err := json.Unmarshal(raw, &src); err != nil {
+		return err
+	}
+	var suffixes []string
+	for _, r := range src.Rules {
+		suffixes = append(suffixes, r.DomainSuffix...)
+	}
+	if len(suffixes) == 0 {
+		return fmt.Errorf("no domain_suffix in source rule-set")
+	}
+	rs := option.PlainRuleSet{
+		Rules: []option.HeadlessRule{{
+			Type: C.RuleTypeDefault,
+			DefaultOptions: option.DefaultHeadlessRule{
+				DomainSuffix: suffixes,
+			},
+		}},
+	}
+	tmp := outSRS + ".tmp"
+	f, err := os.Create(tmp)
+	if err != nil {
+		return err
+	}
+	// version 2: domain_suffix memory optimization (sing-box ≥1.10); readable by modern clients.
+	err = srs.Write(f, rs, 2)
+	closeErr := f.Close()
+	if err != nil {
+		_ = os.Remove(tmp)
+		return err
+	}
+	if closeErr != nil {
+		_ = os.Remove(tmp)
+		return closeErr
+	}
+	return os.Rename(tmp, outSRS)
+}
+
+func compileClientAdsSRSCLI(srcJSON, outSRS string) error {
 	bin := "sing-box"
 	for _, c := range []string{"/usr/local/bin/sing-box", "/usr/bin/sing-box"} {
 		if st, err := os.Stat(c); err == nil && !st.IsDir() {
