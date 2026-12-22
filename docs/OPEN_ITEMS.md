@@ -235,6 +235,9 @@ See [WEB-UI-FIXES.md](WEB-UI-FIXES.md) — **implemented** 0.9.93–94 / 0.9.259
 
 ### Deferred (product)
 
+- **Client profiles 3 vs 4a:** keep two UI names; same client JSON; server path = global `ru-exit` when exit on. Optional HTTP alias later. Details: [PLAN-SINGBOX-CLIENT-PROFILES.md](PLAN-SINGBOX-CLIENT-PROFILES.md) § Deferred.
+- **geoip-ru primary fetch** (parity with secondary install) + host baseline shared artifacts — [PLAN-FLEET-MESH-EVOLUTION.md](PLAN-FLEET-MESH-EVOLUTION.md) deferred backlog.
+
 - **Web terminal** (xterm.js + agent stream/PTY or exec allowlist) — not in tree; agent path preferred over raw SSH.
 - **Web file manager** (agent `fs_list`/`fs_read`/`fs_write` with path allowlist) — deferred.
 - **UI skins A/B/C** — implemented in operator Web (Settings → skin).

@@ -99,3 +99,26 @@ So: generator upgrade does not “wipe hand-edited ads”; lists live beside the
 - 4a: foreign site → primary IP; RU site → secondary IP (with exit enabled). Note: `ru-exit` on P is global for all core users when enabled; client JSON for 3 and 4a is identical.
 - 4b: foreign site → phone ISP; RU site → secondary IP via P→S.
 - List updater refreshes ads without manual JSON edits; regenerate still attaches lists.
+
+
+## Deferred (product, 2026-12-22)
+
+Not blockers for current generator; track until explicit decision.
+
+### D1 — UI: two names, one server path (`via-p-full` vs `via-p-split-server`)
+
+- **Client:** keep **two** profile labels in catalog/TG so the operator can tell “full via core” vs “core + RU split on P” by name.
+- **Server JSON:** both IDs already emit the **same** client config (all → `core`). Optional later: single generator path + HTTP alias/symlink so `/sing-box/via-p-full.json` and `via-p-split-server.json` share one build (no behavioral change).
+- **Server data plane:** there is **no** per-profile switch. When exit is **on**, **all** core traffic gets RU → `ru-exit` (4a behaviour). When exit is **off**, all core traffic is primary IP (closer to “full”). The phone cannot signal “I am profile 3 vs 4a” with today’s UUID/inbound model.
+- **Do not** reintroduce selector groups on daily profiles to fake the difference.
+
+### D2 — Primary `geoip-ru.srs` provisioning
+
+- Secondary already `fetchGeoIPRU` at install → `/var/lib/netductor/geoip-ru.srs`.
+- Primary **uses** that path when present (0.9.812) but does **not** auto-fetch yet.
+- **Next small step:** same optional fetch on primary (stack apply / vpn apply / host baseline), fail-soft skip on error — not remote rule-set dial at sing-box start.
+- Secondary cannot “share” its file over the network for primary’s local rule-set without copying or a safe fetch on P.
+
+### D3 — Equal node baseline (mesh) — see fleet plan
+
+Desire: every server node has the same baseline artifacts (geoip, dns bits, vpn helpers) so any node can play egress/control roles more evenly. Track under [PLAN-FLEET-MESH-EVOLUTION.md](PLAN-FLEET-MESH-EVOLUTION.md) Phase 1/2 host baseline — not only client profiles.

@@ -121,3 +121,18 @@ Region на peer/node, capabilities (хотя бы флаги), подписи �
 - Hostname `nd-*-ru-msk` может **подсказать** region для label (и migrate backfill), IP-geo только suggest в UI.
 - Обновление без интерактива: не спрашивать в stack apply; doctor / day-2 set.
 - Смена только fragment: sub refresh подхватывает имя; UUID/endpoint не трогаем.
+
+
+## Отложенный backlog (2026-12-22)
+
+### Паритет host baseline (geoip / общие артефакты)
+
+**Цель:** control и egress сходятся к одним baseline-файлам, роли менее асимметричны (шаг к «любая нода может нести VPN/DNS helpers»).
+
+| Что | Сейчас | Отложено |
+|--|--|--|
+| `geoip-ru.srs` | Secondary: fetch при install. Primary: использует файл если есть (0.9.812), **без** авто-fetch | Опциональный fetch на primary (apply/baseline), тот же путь; ошибка = skip |
+| Равноценные ноды | Роли control vs egress | Фазы 1–2 + host baseline; Phase 5 multi-master не открывать ради этого |
+| Отдать geoip с S на P по сети | Нет | Локальный fetch на каждой ноде, не читать FS пира |
+
+Связка с клиентскими профилями: [PLAN-SINGBOX-CLIENT-PROFILES.md](../PLAN-SINGBOX-CLIENT-PROFILES.md) § Deferred.

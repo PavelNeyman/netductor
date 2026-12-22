@@ -261,3 +261,18 @@ See [POLICY-UPDATE-CONVERGENCE.md](POLICY-UPDATE-CONVERGENCE.md).
 | 3 Control HA | not started |
 | 4 Node API / leader | not started |
 | 5 Multi-master | deferred |
+
+
+## Deferred backlog (2026-12-22)
+
+### Host baseline parity (geoip / shared artifacts)
+
+**Goal (product):** control and egress nodes converge toward the same **baseline files** so roles are less asymmetric (path toward “any node can host VPN/DNS helpers”).
+
+| Item | Today | Deferred work |
+|--|--|--|
+| `geoip-ru.srs` | Secondary: fetch at install (optional). Primary: consume if present (0.9.812), **no** auto-fetch | Add primary (and later any role) optional `fetchGeoIPRU` on apply/baseline; same path `/var/lib/netductor/geoip-ru.srs` |
+| Full mesh of equal nodes | Roles still control vs egress | Phases 1–2 labels/capabilities + host baseline; do not invent multi-master (Phase 5) for this |
+| Share geoip S→P over wire | Not done | Prefer local fetch per node over pulling peer filesystem |
+
+**Not in this backlog:** re-opening Phase 5 multi-master; client remote-profile generator changes.
