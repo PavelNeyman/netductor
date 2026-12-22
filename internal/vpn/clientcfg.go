@@ -449,8 +449,10 @@ func SingBoxClientJSON(e ClientEndpoints) ([]byte, error) {
 		if hasRelay {
 			outbounds = append(outbounds, vlessOutbound("core-via-secondary", coreHost, corePort, e.UUID, e.CoreSNI, e.CorePBK, e.CoreSID, "secondary"))
 			outbounds = append(outbounds, vlessOutbound("core", coreHost, corePort, e.UUID, e.CoreSNI, e.CorePBK, e.CoreSID, ""))
-			mainChoices = []string{"core-via-secondary", "secondary", "core"}
-			preferred = "core-via-secondary"
+			// Default: secondary = RU-split on egress (RU direct, rest uplink→P).
+			// core-via-secondary is opt-in full dual-hop to primary.
+			mainChoices = []string{"secondary", "core-via-secondary", "core"}
+			preferred = "secondary"
 		} else {
 			outbounds = append(outbounds, vlessOutbound("core", coreHost, corePort, e.UUID, e.CoreSNI, e.CorePBK, e.CoreSID, ""))
 			mainChoices = []string{"core"}
@@ -493,16 +495,9 @@ func SingBoxClientJSON(e ClientEndpoints) ([]byte, error) {
 	final := "direct"
 	allChoices := append(append([]string{}, mainChoices...), abChoices...)
 	if len(allChoices) > 0 {
-		sel := make([]string, 0, len(allChoices)+2)
-		if len(mainChoices) > 0 {
-			outbounds = append(outbounds, map[string]any{
-				"type": "urltest", "tag": "auto",
-				"outbounds": mainChoices,
-				"url":       "https://www.gstatic.com/generate_204",
-				"interval":  "5m",
-			})
-			sel = append(sel, "auto")
-		}
+		// No urltest "auto": keep stable default (secondary RU-split). User picks
+		// core-via-secondary / core / ab-* explicitly in the selector.
+		sel := make([]string, 0, len(allChoices)+1)
 		sel = append(sel, allChoices...)
 		sel = append(sel, "direct")
 		if preferred == "" {

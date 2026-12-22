@@ -100,12 +100,15 @@ func TestSingBoxClientJSON_Selector(t *testing.T) {
 	}
 	s := string(b)
 	for _, need := range []string{
-		`"type": "selector"`, `"tag": "proxy"`, `"type": "urltest"`, `"tag": "auto"`,
-		"core-via-secondary", `"final": "proxy"`,
+		`"type": "selector"`, `"tag": "proxy"`,
+		`"default": "secondary"`, "core-via-secondary", `"final": "proxy"`,
 	} {
 		if !strings.Contains(s, need) {
 			t.Fatalf("missing %q", need)
 		}
+	}
+	if strings.Contains(s, `"tag": "auto"`) || strings.Contains(s, `"type": "urltest"`) {
+		t.Fatal("urltest auto must not be injected; default is stable secondary RU-split")
 	}
 	var m map[string]any
 	if err := json.Unmarshal(b, &m); err != nil {
