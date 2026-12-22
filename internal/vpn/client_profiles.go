@@ -101,7 +101,7 @@ func ClientProfileAllowed(profileID string, operator bool) bool {
 }
 
 // ClientProfileAllowedForUser: via-s-full for everyone; uplink-ab for full operator or AB allowlist;
-// other operator profiles only for full operator (SubBoth / name operator) — not AB-lab-only.
+// other operator profiles only for full operator (fleet account / SubBoth) — not AB-lab-only.
 func ClientProfileAllowedForUser(name, profileID string) bool {
 	id := NormalizeClientProfile(profileID)
 	if id == ClientProfileViaSFull {

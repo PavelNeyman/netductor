@@ -156,31 +156,32 @@ func parseAdsListLine(line string) string {
 	return strings.ToLower(line)
 }
 
-// clientAdsRuleSetEntries — rule_set objects for client JSON (remote source on control, or fallback remote community).
+// clientAdsRuleSetEntries — remote source rule-set only when public base AND local artifact exist.
 func clientAdsRuleSetEntries() []any {
-	// Prefer control-hosted artifact when URL is known.
-	if base := clientRulesPublicBase(); base != "" {
-		return []any{
-			map[string]any{
-				"tag":         "ads-reject",
-				"type":        "remote",
-				"format":      "source",
-				"url":         strings.TrimRight(base, "/") + "/client-rules/ads-source.json",
-				"http_client": "rule-download",
-			},
-		}
-	}
-	// Fallback: no hosted artifact — use inline domains from local file if present (operator Mac/dev).
-	if domains := loadLocalAdsDomains(500); len(domains) > 0 {
-		// Cannot put inline rule_set without type local path; return empty and use route domain_suffix instead.
+	base := clientRulesPublicBase()
+	if base == "" {
 		return nil
 	}
-	return nil
+	src := filepath.Join(clientRulesDir(), clientAdsSourceJSON)
+	if _, err := os.Stat(src); err != nil {
+		return nil
+	}
+	return []any{
+		map[string]any{
+			"tag":         "ads-reject",
+			"type":        "remote",
+			"format":      "source",
+			"url":         strings.TrimRight(base, "/") + "/client-rules/ads-source.json",
+			"http_client": "rule-download",
+		},
+	}
 }
 
-// clientAdsRejectRouteRules — reject ads by rule_set tag or inline domain_suffix from local artifact.
+// clientAdsRejectRouteRules — reject ads by rule_set tag or inline domain_suffix.
+// Prefer hosted rule-set, then local updater artifact, then a small built-in fallback
+// so via-s-local-ru never silently ships with zero ad rejects.
 func clientAdsRejectRouteRules() []any {
-	if base := clientRulesPublicBase(); base != "" {
+	if entries := clientAdsRuleSetEntries(); len(entries) > 0 {
 		return []any{
 			map[string]any{"rule_set": []string{"ads-reject"}, "action": "reject"},
 		}
@@ -190,7 +191,19 @@ func clientAdsRejectRouteRules() []any {
 			map[string]any{"domain_suffix": domains, "action": "reject"},
 		}
 	}
-	return nil
+	return []any{
+		map[string]any{"domain_suffix": clientAdsBuiltinFallbackDomains(), "action": "reject"},
+	}
+}
+
+// clientAdsBuiltinFallbackDomains — minimal list when updater/public base unavailable.
+func clientAdsBuiltinFallbackDomains() []string {
+	return []string{
+		"doubleclick.net", "googleadservices.com", "googlesyndication.com",
+		"googletagmanager.com", "google-analytics.com", "scorecardresearch.com",
+		"facebook.net", "adservice.google.com", "pagead2.googlesyndication.com",
+		"mc.yandex.ru", "an.yandex.ru", "ads.vk.com", "top-fwz1.mail.ru",
+	}
 }
 
 func loadLocalAdsDomains(limit int) []string {

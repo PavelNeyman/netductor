@@ -194,13 +194,33 @@ func SubscriptionSingBoxJSONProfile(name, profileID string) ([]byte, error) {
 	return SingBoxClientJSONProfile(e, id)
 }
 
-// IsFullClientProfileOperator: all remote profiles (1–4b + AB). SubBoth or fixed operator name.
-func IsFullClientProfileOperator(name string) bool {
-	name = strings.TrimSpace(name)
-	if name == "" {
+// IsFleetOperatorAccount matches TG work-profile / multi-profile operators by name.
+// "operator", "pavel" (install default), NETDUCTOR_WORK_PROFILE_USER, or NETDUCTOR_FULL_PROFILE_USERS (comma list).
+func IsFleetOperatorAccount(name string) bool {
+	n := strings.ToLower(strings.TrimSpace(name))
+	if n == "" {
 		return false
 	}
-	if strings.EqualFold(name, "operator") {
+	if n == "operator" || n == "pavel" {
+		return true
+	}
+	if v := strings.ToLower(strings.TrimSpace(os.Getenv("NETDUCTOR_WORK_PROFILE_USER"))); v != "" && n == v {
+		return true
+	}
+	if v := strings.TrimSpace(os.Getenv("NETDUCTOR_FULL_PROFILE_USERS")); v != "" {
+		for _, p := range strings.Split(v, ",") {
+			if strings.EqualFold(strings.TrimSpace(p), name) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+// IsFullClientProfileOperator: all remote profiles (1–4b + AB).
+// Fleet operator account, or SubBoth (explicit dual subscription).
+func IsFullClientProfileOperator(name string) bool {
+	if IsFleetOperatorAccount(name) {
 		return true
 	}
 	return SubProfileOf(name) == SubBoth

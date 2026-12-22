@@ -465,16 +465,9 @@ func importRedirectURL(deep string) string {
 }
 
 // showWorkProfileButton: SR Config Mac+OC profile is for the fleet operator account.
-// Install used name "Pavel", not "operator".
+// Same name set as vpn.IsFleetOperatorAccount (Pavel / operator / env).
 func showWorkProfileButton(name string) bool {
-	n := strings.ToLower(strings.TrimSpace(name))
-	if n == "operator" || n == "pavel" {
-		return true
-	}
-	if v := strings.ToLower(strings.TrimSpace(os.Getenv("NETDUCTOR_WORK_PROFILE_USER"))); v != "" && n == v {
-		return true
-	}
-	return false
+	return vpn.IsFleetOperatorAccount(name)
 }
 
 func formatAccessRichHTML(name, mode, uri string) string {

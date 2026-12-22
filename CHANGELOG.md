@@ -1,3 +1,9 @@
+## 0.9.808
+
+### Fixed
+- **Full multi-profile ACL:** fleet operator is `operator` / `Pavel` / `NETDUCTOR_WORK_PROFILE_USER` / `NETDUCTOR_FULL_PROFILE_USERS`, not only SubBoth — matches SR work-profile.
+- **Ads reject:** `via-s-local-ru` always gets reject rules (hosted → local artifact → builtin fallback); remote rule-set only if artifact exists.
+
 ## 0.9.807
 
 ### Changed

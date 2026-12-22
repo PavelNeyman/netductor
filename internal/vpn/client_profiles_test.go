@@ -164,3 +164,25 @@ func TestParseAdsListLine(t *testing.T) {
 		t.Fatalf("plain %q", d)
 	}
 }
+
+func TestIsFullClientProfileOperator_Pavel(t *testing.T) {
+	if !IsFleetOperatorAccount("Pavel") {
+		t.Fatal("Pavel is fleet operator account")
+	}
+	if !IsFullClientProfileOperator("Pavel") {
+		t.Fatal("Pavel must get full multi-profile")
+	}
+	if !ClientProfileAllowedForUser("Pavel", ClientProfileViaPFull) {
+		t.Fatal("Pavel via-p-full")
+	}
+	if !ClientProfileAllowedForUser("Pavel", ClientProfileUplinkAB) {
+		t.Fatal("Pavel uplink-ab")
+	}
+}
+
+func TestClientAdsRejectNeverEmpty(t *testing.T) {
+	rules := clientAdsRejectRouteRules()
+	if len(rules) == 0 {
+		t.Fatal("expected builtin or local ads reject rules")
+	}
+}
