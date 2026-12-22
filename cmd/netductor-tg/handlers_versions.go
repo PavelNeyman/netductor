@@ -22,10 +22,10 @@ func formatVersionsHTML(force bool) string {
 	var b strings.Builder
 	if ru {
 		b.WriteString("🔄 <b>Версии</b>" + nl)
-		b.WriteString("<i>легенда: 🟢 актуально · 🆕 новее · Apply = весь флот</i>" + nl + nl)
+		b.WriteString("<i>легенда: 🟢 актуально · 🆕 новее</i>" + nl + nl)
 	} else {
 		b.WriteString("🔄 <b>Versions</b>" + nl)
-		b.WriteString("<i>legend: 🟢 current · 🆕 newer · Apply = full fleet</i>" + nl + nl)
+		b.WriteString("<i>legend: 🟢 current · 🆕 newer</i>" + nl + nl)
 	}
 
 	latest := ""
@@ -108,9 +108,22 @@ func formatVersionsHTML(force bool) string {
 	b.WriteString(formatUpdateJobsSnippet(ru, nl))
 	b.WriteString("<i>" + T("ver_apply_hint") + "</i>" + nl)
 
-	// One Apply = full fleet (control + online egress). Control-only: CLI --control-only.
+	// Scope on the versions screen itself (not only after a second Apply confirm).
+	applyTag := strings.TrimSpace(latest)
+	if applyTag == "" {
+		applyTag = "v" + strings.TrimPrefix(strings.TrimSpace(st.Release), "v")
+	}
+	if applyTag != "" && !strings.HasPrefix(applyTag, "v") {
+		applyTag = "v" + applyTag
+	}
 	b.WriteString(`<tg-button-row align="left">`)
-	b.WriteString(`<tg-button type="callback_data" style="primary" data="m:ver:apply">⬇️ Apply</tg-button>`)
+	b.WriteString(`<tg-button type="callback_data" style="primary" data="m:ver:apply:go:` + applyTag + `">⬇️ Fleet</tg-button>`)
+	b.WriteString(`<tg-button type="callback_data" data="m:ver:apply:ctl:` + applyTag + `">Control</tg-button>`)
+	b.WriteString(`<tg-button type="callback_data" data="m:ver:apply:eg:` + applyTag + `">Egress</tg-button>`)
+	b.WriteString(`</tg-button-row>`)
+	// Optional confirm entry still available if tag must be refreshed first.
+	b.WriteString(`<tg-button-row align="left">`)
+	b.WriteString(`<tg-button type="callback_data" data="m:ver:apply">⬇️ Apply…</tg-button>`)
 	b.WriteString(`</tg-button-row>`)
 	b.WriteString(`<tg-button-row align="left">`)
 	if ru {
@@ -229,18 +242,25 @@ func handleVersionsCB(token string, chat int64, msgID int, data string) {
 			reply(token, chat, msgID, "❌ "+esc(err.Error()), versionsKeyboard())
 			return
 		}
-		msg := "⬇️ " + T("ver_confirm") + " <code>" + esc(tag) + "</code>?"
+		var msg strings.Builder
+		msg.WriteString("⬇️ " + T("ver_confirm") + " <code>" + esc(tag) + "</code>?")
 		if ru {
-			msg += "\n\n<b>Флот</b> — prepare → control → egress → pin\n<b>Control</b> — только primary\n<b>Egress</b> — upgrade:v на online secondary (без prepare)"
+			msg.WriteString("\n\n<b>Флот</b> — prepare → control → egress → pin\n<b>Control</b> — только primary\n<b>Egress</b> — upgrade:v на online secondary (без prepare)")
 		} else {
-			msg += "\n\n<b>Fleet</b> — prepare → control → egress → pin\n<b>Control</b> — primary only\n<b>Egress</b> — upgrade:v on online secondaries (no prepare)"
+			msg.WriteString("\n\n<b>Fleet</b> — prepare → control → egress → pin\n<b>Control</b> — primary only\n<b>Egress</b> — upgrade:v on online secondaries (no prepare)")
 		}
-		kb := map[string]any{"inline_keyboard": [][]map[string]any{
-			{btn("✅ Fleet "+tag, "m:ver:apply:go:"+tag, "primary")},
-			{btn("Control only", "m:ver:apply:ctl:"+tag, ""), btn("Egress only", "m:ver:apply:eg:"+tag, "")},
-			{btn("⬅️", "m:versions", ""), btn(T("main_menu"), "m:menu", "")},
-		}}
-		reply(token, chat, msgID, msg, kb)
+		// HTML tg-buttons (same surface as Versions screen); classic inline_keyboard was invisible there.
+		msg.WriteString(`<tg-button-row align="left">`)
+		msg.WriteString(`<tg-button type="callback_data" style="primary" data="m:ver:apply:go:` + tag + `">⬇️ Fleet ` + tag + `</tg-button>`)
+		msg.WriteString(`</tg-button-row>`)
+		msg.WriteString(`<tg-button-row align="left">`)
+		msg.WriteString(`<tg-button type="callback_data" data="m:ver:apply:ctl:` + tag + `">Control only</tg-button>`)
+		msg.WriteString(`<tg-button type="callback_data" data="m:ver:apply:eg:` + tag + `">Egress only</tg-button>`)
+		msg.WriteString(`</tg-button-row>`)
+		msg.WriteString(`<tg-button-row align="left">`)
+		msg.WriteString(`<tg-button type="callback_data" data="m:versions">⬅️</tg-button>`)
+		msg.WriteString(`</tg-button-row>`)
+		reply(token, chat, msgID, msg.String(), versionsKeyboard())
 	case strings.HasPrefix(data, "m:ver:apply:go:"):
 		tag := strings.TrimPrefix(data, "m:ver:apply:go:")
 		if _, err := ndupdate.ValidReleaseTag(tag); err != nil {
