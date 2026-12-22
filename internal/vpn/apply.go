@@ -62,7 +62,11 @@ func ApplyConfig() error {
 		svcUsers = append(svcUsers, su)
 	}
 	// Option A: each node fetches its own geoip file (same path as secondary install).
-	_ = EnsureLocalGeoIPRU()
+	if err := EnsureLocalGeoIPRU(); err != nil {
+		fmt.Fprintln(os.Stderr, "vpn: geoip-ru ensure:", err)
+	} else {
+		fmt.Fprintln(os.Stderr, "vpn: geoip-ru ready at", LocalGeoIPRUPath)
+	}
 	outbounds, routeRules, finalOut, ruleSets := buildOutboundsAndRoute()
 	route := map[string]any{
 		"rules": routeRules,
@@ -80,7 +84,7 @@ func ApplyConfig() error {
 			},
 			"final": "blocky", "strategy": "ipv4_only",
 		},
-		"inbounds":  appendPrimaryUplinkABInbounds(buildPrimaryInbounds(vusers, svcUsers, sniVal, priv, sid), func() string {
+		"inbounds": appendPrimaryUplinkABInbounds(buildPrimaryInbounds(vusers, svcUsers, sniVal, priv, sid), func() string {
 			for _, u := range r.Users {
 				if u.Name == RelayUplinkName {
 					return u.UUID

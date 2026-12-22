@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"net/http"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"time"
@@ -18,6 +19,7 @@ import (
 
 const clientAdsDomainsFile = "ads-domains.txt"
 const clientAdsSourceJSON = "ads-source.json"
+const clientAdsSRSFile = "ads-reject.srs"
 
 func clientRulesDir() string {
 	return filepath.Join(paths.StateDir(), "client-rules")
@@ -126,7 +128,30 @@ func UpdateClientAdsLists() (int, error) {
 		return len(domains), err
 	}
 	_ = os.WriteFile(filepath.Join(dir, "updated_at"), []byte(time.Now().UTC().Format(time.RFC3339)+"\n"), 0o644)
+	if err := compileClientAdsSRS(srcPath, filepath.Join(dir, clientAdsSRSFile)); err != nil {
+		fmt.Fprintln(os.Stderr, "ads-updater srs compile:", err)
+		_ = os.Remove(filepath.Join(dir, clientAdsSRSFile))
+	}
 	return len(domains), nil
+}
+
+// compileClientAdsSRS runs sing-box rule-set compile when the binary is available.
+func compileClientAdsSRS(srcJSON, outSRS string) error {
+	bin := "sing-box"
+	for _, c := range []string{"/usr/local/bin/sing-box", "/usr/bin/sing-box"} {
+		if st, err := os.Stat(c); err == nil && !st.IsDir() {
+			bin = c
+			break
+		}
+	}
+	tmp := outSRS + ".tmp"
+	cmd := exec.Command(bin, "rule-set", "compile", srcJSON, "-o", tmp)
+	out, err := cmd.CombinedOutput()
+	if err != nil {
+		_ = os.Remove(tmp)
+		return fmt.Errorf("%v: %s", err, strings.TrimSpace(string(out)))
+	}
+	return os.Rename(tmp, outSRS)
 }
 
 func parseAdsListLine(line string) string {
@@ -162,16 +187,25 @@ func clientAdsRuleSetEntries() []any {
 	if base == "" {
 		return nil
 	}
+	base = strings.TrimRight(base, "/")
+	srs := filepath.Join(clientRulesDir(), clientAdsSRSFile)
+	if st, err := os.Stat(srs); err == nil && st.Size() > 0 {
+		return []any{
+			map[string]any{
+				"tag": "ads-reject", "type": "remote", "format": "binary",
+				"url":         base + "/client-rules/" + clientAdsSRSFile,
+				"http_client": "rule-download",
+			},
+		}
+	}
 	src := filepath.Join(clientRulesDir(), clientAdsSourceJSON)
 	if _, err := os.Stat(src); err != nil {
 		return nil
 	}
 	return []any{
 		map[string]any{
-			"tag":         "ads-reject",
-			"type":        "remote",
-			"format":      "source",
-			"url":         strings.TrimRight(base, "/") + "/client-rules/ads-source.json",
+			"tag": "ads-reject", "type": "remote", "format": "source",
+			"url":         base + "/client-rules/" + clientAdsSourceJSON,
 			"http_client": "rule-download",
 		},
 	}
@@ -278,6 +312,9 @@ func ServeClientRulesFile(name string) ([]byte, string, error) {
 	case clientAdsSourceJSON:
 		b, err := os.ReadFile(filepath.Join(clientRulesDir(), clientAdsSourceJSON))
 		return b, "application/json; charset=utf-8", err
+	case clientAdsSRSFile:
+		b, err := os.ReadFile(filepath.Join(clientRulesDir(), clientAdsSRSFile))
+		return b, "application/octet-stream", err
 	case clientAdsDomainsFile:
 		b, err := os.ReadFile(filepath.Join(clientRulesDir(), clientAdsDomainsFile))
 		return b, "text/plain; charset=utf-8", err

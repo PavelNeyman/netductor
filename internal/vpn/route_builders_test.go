@@ -16,6 +16,9 @@ func TestPrimaryRUExitRouteRules(t *testing.T) {
 	if suffix["outbound"] != "ru-exit" {
 		t.Fatalf("suffix outbound=%v want ru-exit", suffix["outbound"])
 	}
+	if suffix["action"] != "route" {
+		t.Fatalf("suffix action=%v want route", suffix["action"])
+	}
 	ds, ok := suffix["domain_suffix"].([]string)
 	if !ok || len(ds) == 0 {
 		t.Fatalf("domain_suffix missing or empty: %#v", suffix["domain_suffix"])
@@ -85,4 +88,3 @@ func TestBuildOutboundsAndRouteExitOffFinalDirect(t *testing.T) {
 	}
 	_ = rules
 }
-

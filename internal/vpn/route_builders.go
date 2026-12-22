@@ -268,11 +268,11 @@ func primaryGeoIPRURuleSet() map[string]any {
 // Domain/keyword always; geoip-ru when local .srs is present (same file as secondary).
 func primaryRUExitRouteRules(withGeo bool) []any {
 	rules := []any{
-		map[string]any{"domain_suffix": RuDirectSuffixes(), "outbound": "ru-exit"},
-		map[string]any{"domain_keyword": RuDirectKeywords(), "outbound": "ru-exit"},
+		map[string]any{"domain_suffix": RuDirectSuffixes(), "action": "route", "outbound": "ru-exit"},
+		map[string]any{"domain_keyword": RuDirectKeywords(), "action": "route", "outbound": "ru-exit"},
 	}
 	if withGeo {
-		rules = append(rules, map[string]any{"rule_set": []string{"geoip-ru"}, "outbound": "ru-exit"})
+		rules = append(rules, map[string]any{"rule_set": []string{"geoip-ru"}, "action": "route", "outbound": "ru-exit"})
 	}
 	return rules
 }
