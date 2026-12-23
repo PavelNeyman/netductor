@@ -22,7 +22,9 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strconv"
 	"strings"
+	"syscall"
 	"time"
 
 	"github.com/PavelNeyman/netductor/internal/cleanup"
@@ -140,6 +142,55 @@ func unitState(unit string) (active, sub string) {
 		sub = strings.TrimSpace(lines[1])
 	}
 	return
+}
+
+// redirectMainPIDExeStale reports whether netductor-redirect still runs an old
+// /usr/local/bin/netductor image (inode replaced under a long-lived process).
+func redirectMainPIDExeStale() bool {
+	out, err := exec.Command("systemctl", "show", "netductor-redirect", "-p", "MainPID", "--value").CombinedOutput()
+	if err != nil {
+		return false
+	}
+	pid, err := strconv.Atoi(strings.TrimSpace(string(out)))
+	if err != nil || pid <= 0 {
+		return false
+	}
+	target, err := os.Readlink(fmt.Sprintf("/proc/%d/exe", pid))
+	if err != nil {
+		return true
+	}
+	if strings.Contains(target, "deleted") {
+		return true
+	}
+	stBin, err1 := os.Stat("/usr/local/bin/netductor")
+	stExe, err2 := os.Stat(fmt.Sprintf("/proc/%d/exe", pid))
+	if err1 != nil || err2 != nil {
+		return true
+	}
+	s1, ok1 := stBin.Sys().(*syscall.Stat_t)
+	s2, ok2 := stExe.Sys().(*syscall.Stat_t)
+	if !ok1 || !ok2 {
+		return false
+	}
+	return s1.Ino != s2.Ino || s1.Dev != s2.Dev
+}
+
+// restartRedirectBestEffort restarts netductor-redirect when it is running so
+// /sub/*.json is served by the binary just installed (or already at tag).
+// Optional unit: missing/inactive is not an error (no LE / domain yet).
+func restartRedirectBestEffort(reason string) {
+	active, _ := unitState("netductor-redirect")
+	if active != "active" && active != "activating" {
+		return
+	}
+	fmt.Fprintf(os.Stderr, "stack apply: restart netductor-redirect (%s)\n", reason)
+	if err := exec.Command("systemctl", "restart", "netductor-redirect").Run(); err != nil {
+		fmt.Fprintln(os.Stderr, "stack apply: netductor-redirect restart:", err)
+		return
+	}
+	if redirectMainPIDExeStale() {
+		fmt.Fprintln(os.Stderr, "stack apply: warn: netductor-redirect still on stale binary after restart")
+	}
 }
 
 func binVersion(path string) string {
@@ -817,6 +868,8 @@ func ApplyOpts(tag string, noBackup bool) error {
 			applyFail = fmt.Errorf("host baseline while already at %s: %w", tag, err)
 			return applyFail
 		}
+		// Long-lived redirect may still run a pre-replace image after manual binary install.
+		restartRedirectBestEffort("already at " + tag)
 		applyOK = true
 		notify.AlertOnce("stack:apply-ok:"+tag, "✅ Control already at <code>"+tag+"</code> (metadata only; this path is control-only — use default stack apply for fleet)")
 		printSecondaryUpgradeHint(tag)
@@ -900,10 +953,8 @@ func ApplyOpts(tag string, noBackup bool) error {
 		notify.AlertOnce("stack:apply-fail:"+tag, "🔴 Stack apply failed (tg restart): "+applyFail.Error())
 		return applyFail
 	}
-	// redirect is best-effort (may be absent on some roles)
-	if err := exec.Command("systemctl", "try-restart", "netductor-redirect").Run(); err != nil {
-		fmt.Fprintln(os.Stderr, "systemctl try-restart netductor-redirect:", err)
-	}
+	// Sub/JSON is served by redirect-serve; must pick up the new node binary.
+	restartRedirectBestEffort("post-install " + tag)
 	// Telegram long-poll can take additional time; API health was already required
 	// before the bot was restarted. Reconfirm it below with the combined checks.
 	st := Collect()
