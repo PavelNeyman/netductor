@@ -73,20 +73,22 @@ func TestSingBoxClientJSON_RUDirect(t *testing.T) {
 	if cf == nil || cf["enabled"] != true {
 		t.Fatal("expected experimental.cache_file.enabled for remote rule-sets")
 	}
-	if !strings.Contains(s, `"detour": "direct"`) && !strings.Contains(s, `"detour":"direct"`) {
-		// http_clients.rule-download must dial direct (not via final tunnel)
-		hc, _ := m["http_clients"].([]any)
-		ok := false
-		for _, x := range hc {
-			xm, _ := x.(map[string]any)
-			if xm != nil && xm["tag"] == "rule-download" && xm["detour"] == "direct" {
-				ok = true
+	// rule-download must NOT set detour:"direct" (sing-box 1.12+ empty direct fatal).
+	hc, _ := m["http_clients"].([]any)
+	found := false
+	for _, x := range hc {
+		xm, _ := x.(map[string]any)
+		if xm != nil && xm["tag"] == "rule-download" {
+			found = true
+			if xm["detour"] != nil {
+				t.Fatal("rule-download must omit detour (local dial); got", xm["detour"])
 			}
 		}
-		if !ok {
-			t.Fatal("http_clients rule-download needs detour direct")
-		}
 	}
+	if !found {
+		t.Fatal("expected http_clients rule-download")
+	}
+	_ = s
 }
 
 func TestShadowrocketRoutingHasGEOIP(t *testing.T) {

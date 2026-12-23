@@ -303,14 +303,21 @@ func TestSingBoxClientJSONProfile_LocalRUHasHTTPClient(t *testing.T) {
 	if err := json.Unmarshal(b, &m); err != nil {
 		t.Fatal(err)
 	}
-	ok := false
+	found := false
 	for _, x := range m["http_clients"].([]any) {
 		xm, _ := x.(map[string]any)
-		if xm != nil && xm["tag"] == "rule-download" && xm["detour"] == "direct" {
-			ok = true
+		if xm != nil && xm["tag"] == "rule-download" {
+			found = true
+			if xm["detour"] != nil {
+				t.Fatal("rule-download must omit detour; got", xm["detour"])
+			}
 		}
 	}
-	if !ok {
-		t.Fatal("rule-download needs detour direct")
+	if !found {
+		t.Fatal("expected rule-download without detour")
+	}
+	// final=secondary → remote DNS may detour secondary; never detour empty direct
+	if strings.Contains(s, `"detour": "direct"`) || strings.Contains(s, `"detour":"direct"`) {
+		t.Fatal("must not set detour to empty direct outbound")
 	}
 }

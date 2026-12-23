@@ -547,14 +547,19 @@ func singBoxClientJSONFor(e ClientEndpoints, opt clientJSONOpts) ([]byte, error)
 
 	// boot: no detour — resolve outbound server names / rule-set hosts without the tunnel.
 	// ya: only when client-side RU split (local RU DNS).
-	// remote: general queries via final (tunnel or direct per profile).
+	// remote: via final tunnel. Omit detour when final is direct — sing-box 1.12+
+	// rejects detour to an empty direct outbound ("makes no sense").
 	dnsServers := []any{
 		map[string]any{"type": "udp", "tag": "boot", "server": "9.9.9.9"},
 	}
 	if needYa {
 		dnsServers = append(dnsServers, map[string]any{"type": "udp", "tag": "ya", "server": "77.88.8.8"})
 	}
-	dnsServers = append(dnsServers, map[string]any{"type": "udp", "tag": "remote", "server": "9.9.9.9", "detour": final})
+	remoteDNS := map[string]any{"type": "udp", "tag": "remote", "server": "9.9.9.9"}
+	if final != "" && final != "direct" {
+		remoteDNS["detour"] = final
+	}
+	dnsServers = append(dnsServers, remoteDNS)
 
 	routeRules := []any{
 		map[string]any{"action": "sniff"},
@@ -636,10 +641,11 @@ func singBoxClientJSONFor(e ClientEndpoints, opt clientJSONOpts) ([]byte, error)
 			route["rule_set"] = sets
 		}
 		if needHTTP {
-			// Download rule-sets off-tunnel (official pattern: explicit detour direct).
+			// Rule-set fetch uses the default (local) dialer. Do not set
+			// detour:"direct" — sing-box 1.12+ treats empty direct as illegal detour.
 			route["default_http_client"] = "rule-download"
 			cfg["http_clients"] = []any{
-				map[string]any{"tag": "rule-download", "detour": "direct"},
+				map[string]any{"tag": "rule-download"},
 			}
 		}
 	}
